@@ -1,0 +1,135 @@
+/* Popover del chip de contexto: memoria usada y de dónde sale. */
+.context-popover {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  right: 0;
+  width: 320px;
+  /* Puntu 73 — el recorte venía del techo, no de la lista. Con `min(78vh, 560px)`
+     la caja fexa 285 px y el conteníu xusta 308 px (cabecera 22 + barra 7 + 4 files
+     94 + nota 44 + botón 38 + marxes), así que'l que se cortaba a media yera'l
+     botón `.ctx-pop-manage`, hermanu de la llista y non dientro d'ella — poner
+     `overflow-y: auto` en `.ctx-pop-rows` nun lu alcanzaba. El techu agora deriva
+     del viewport real (`100vh - 20px`) en cuenta del 78 % arbitrariu, el scroll
+     vuelvi al contenedor (una sola barra pa tol desglose) y los marxes/xustifies
+     axústense pa que los 5 bloques quepan ensin desplazar. */
+  max-height: min(100vh - 20px, 560px);
+  max-width: min(320px, calc(100vw - 48px));
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 12px 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  box-shadow: 0 22px 56px rgba(0, 0, 0, .5);
+  z-index: 80;
+  animation: ctx-pop-in 130ms ease;
+}
+@keyframes ctx-pop-in {
+  from { opacity: 0; transform: translateY(6px) scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+
+.ctx-pop-head {
+  display: flex;
+  align-items: baseline;
+  /* El recuento «35.305 / 131.072 · 26.9%» con la cabecera y la X no cabía
+     en una línea de 320px y salía apretado: si no hay sitio, el recuento
+     baja a su propia línea alineado a la derecha. */
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  flex: 0 0 auto;
+}
+.ctx-pop-head strong { font-size: .9rem; white-space: nowrap; }
+.ctx-pop-head > span {
+  margin-left: auto;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: .74rem;
+  font-variant-numeric: tabular-nums;
+}
+.ctx-pop-close {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.ctx-pop-close:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+
+.ctx-pop-bar {
+  height: 7px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+.ctx-pop-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-bright));
+  transition: width 260ms ease;
+}
+
+/* Puntu 72: el que fexa ye la llista, non la caxa — asina la cabecera, la nota
+   («La memoria de trabayu…») y el botón «Xestionar memoria…» siempres queden
+   visibles y solo les files desplácese. */
+/* Puntu 73: altura natural (les 4 files) — el scroll ye del contenedor, que ye
+  'l que ve tola pila: files, nota y botón. */
+.ctx-pop-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+.ctx-pop-rows li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: .82rem;
+  color: var(--text-soft);
+}
+.ctx-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; }
+.ctx-label { flex: 1; min-width: 0; }
+.ctx-pct { color: var(--text); font-size: .78rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* `flex: 0 0 auto` en los dos: nuna columna flex, los fíos `auto` comprimense
+   cuando'l contenedor tien techu — yera la otra metá del recorte. */
+.ctx-pop-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: .74rem;
+  line-height: 1.4;
+  flex: 0 0 auto;
+}
+
+.ctx-pop-manage {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: .8rem;
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.ctx-pop-manage:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  color: var(--text);
+}

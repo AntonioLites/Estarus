@@ -1,0 +1,55 @@
+.hooks-last-runs {
+  margin-top: 14px;
+}
+
+.hooks-last-runs > strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: .84rem;
+}
+
+.hooks-last-runs ul {
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  list-style: none;
+}
+
+.hooks-last-runs li {
+  padding: 8px 10px;
+  display: grid;
+  grid-template-columns: 130px 92px 1fr;
+  gap: 8px;
+  align-items: center;
+  color: var(--text-soft);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font-size: .76rem;
+}
+
+.hooks-last-runs li small {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hooks-last-runs .hooks-outcome {
+  font-weight: 700;
+  font-size: .74rem;
+}
+
+.hooks-last-runs .hooks-outcome.fired {
+  color: #7fd6a2;
+}
+
+.hooks-last-runs .hooks-outcome.blocked {
+  color: #ffad93;
+}
+
+.hooks-last-runs .hooks-outcome.timeout,
+.hooks-last-runs .hooks-outcome.error {
+  color: #ff9d8b;
+}

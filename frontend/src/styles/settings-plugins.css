@@ -1,0 +1,224 @@
+.plugins-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  font-size: .875rem;
+}
+
+.plugins-panel-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.plugins-panel-head h3 {
+  margin: 2px 0 0;
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+.plugins-panel-note,
+.plugins-empty {
+  color: var(--text-soft, inherit);
+  font-size: .8rem;
+  margin: 0;
+}
+
+.plugins-section h4 {
+  margin: 0 0 8px;
+  font-size: .82rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: .03em;
+  color: var(--text, inherit);
+}
+
+.plugins-list,
+.plugins-catalog {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.plugins-list li,
+.plugins-catalog li,
+.plugins-market-row {
+  border: 1px solid color-mix(in srgb, var(--text, #333) 12%, transparent);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--text, #333) 3%, transparent);
+}
+
+.plugins-list li.muted {
+  opacity: .55;
+}
+
+.plugin-row-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.plugin-name {
+  font-weight: 650;
+}
+
+.plugin-name small {
+  font-weight: 500;
+  color: var(--text-soft, inherit);
+}
+
+.plugin-source,
+.plugin-meta {
+  font-size: .72rem;
+  color: var(--text-soft, inherit);
+}
+
+.plugin-desc {
+  margin: 6px 0 0;
+  font-size: .8rem;
+  color: var(--text-soft, inherit);
+}
+
+.plugin-row-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.plugin-toggle,
+.plugin-remove,
+.plugins-install-btn,
+.plugins-add-btn,
+.plugins-market-head button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid color-mix(in srgb, var(--text, #333) 20%, transparent);
+  background: transparent;
+  color: var(--text, inherit);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: .78rem;
+  cursor: pointer;
+}
+
+.plugin-toggle:hover,
+.plugin-remove:hover,
+.plugins-install-btn:hover,
+.plugins-add-btn:hover,
+.plugins-market-head button:hover {
+  background: color-mix(in srgb, var(--text, #333) 8%, transparent);
+}
+
+.plugins-add-market {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.plugins-add-market input {
+  flex: 1;
+  min-width: 180px;
+  border: 1px solid color-mix(in srgb, var(--text, #333) 18%, transparent);
+  background: transparent;
+  color: var(--text, inherit);
+  border-radius: 10px;
+  padding: 7px 10px;
+  font-size: .85rem;
+}
+
+.plugins-market-row {
+  margin-bottom: 10px;
+}
+
+.plugins-market-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  flex-wrap: wrap;
+}
+
+.plugins-market-url {
+  font-size: .72rem;
+  color: var(--text-soft, inherit);
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 55%;
+}
+
+.plugins-catalog {
+  margin-top: 10px;
+}
+
+.plugins-external {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: .8rem;
+  color: var(--accent, inherit);
+}
+
+.plugins-message {
+  font-size: .8rem;
+  color: var(--text-soft, inherit);
+  border: 1px solid color-mix(in srgb, var(--accent, #4a90d9) 35%, transparent);
+  background: color-mix(in srgb, var(--accent, #4a90d9) 8%, transparent);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.plugins-tools-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.plugins-tool-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 0 1 260px;
+  border: 1px solid color-mix(in srgb, var(--accent, #4a90d9) 25%, transparent);
+  background: color-mix(in srgb, var(--accent, #4a90d9) 6%, transparent);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.plugin-tool-tag {
+  align-self: flex-start;
+  font-size: .68rem;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+
+.plugin-tool-tag.readonly {
+  color: #2e7d46;
+  background: rgba(46, 125, 70, .12);
+}
+
+.plugin-tool-tag.mutating {
+  color: #b3523a;
+  background: rgba(179, 82, 58, .12);
+}
+
+.plugin-tool-desc {
+  font-size: .8rem;
+  color: var(--text-soft, inherit);
+}
+
+.plugin-tool-from {
+  font-size: .68rem;
+  opacity: .7;
+}

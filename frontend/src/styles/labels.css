@@ -1,0 +1,91 @@
+/* Modo «solo iconos» (Ajustes → Pantalla) y ajuste automático de la pastilla.
+
+   Con html[data-labels='icons'] los botones guardan únicamente el icono y el
+   nombre sale en una burbuja al pasar el puntero (o al enfocarlo con teclado),
+   sin mover nada de sitio. Cada botón lleva data-label con su nombre.
+   Lo mismo hace la pastilla cuando se queda estrecha (.is-tight). */
+
+/* El botón necesita posición relativa para anclar su burbuja. */
+html[data-labels='icons'] [data-label],
+.glance-pill.is-tight [data-label],
+.conn-rail-btn[data-label] {
+  position: relative;
+}
+
+/* --- burbuja con el nombre al pasar encima -------------------------------- */
+/* El riel derecho es siempre de iconos: su nombre sale siempre al pasar encima. */
+/* La píldora va limpia: sin burbuja de nombre sobre sus iconos.
+   Solo el riel de conexiones conserva la suya (siempre en modo icono). */
+.conn-rail-btn[data-label]:hover::after,
+.conn-rail-btn[data-label]:focus-visible::after {
+  content: attr(data-label);
+  position: absolute;
+  bottom: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 7px;
+  border-radius: 7px;
+  border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  color: var(--text);
+  font-family: inherit;
+  font-size: .76rem;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  box-shadow: 0 8px 18px -12px rgba(0, 0, 0, .6);
+  pointer-events: none;
+  z-index: 90;
+}
+
+/* El riel del chat es vertical y está a la izquierda del composer: la burbuja
+   sale a la derecha, centrada en el botón. */
+html[data-labels='icons'] .conn-rail-buttons [data-label]:hover::after,
+html[data-labels='icons'] .conn-rail-buttons [data-label]:focus-visible::after,
+.conn-rail-btn[data-label]:hover::after,
+.conn-rail-btn[data-label]:focus-visible::after {
+  bottom: auto;
+  top: 50%;
+  right: auto;
+  left: calc(100% + 7px);
+  transform: translateY(-50%);
+}
+
+/* --- pastilla de navegación ------------------------------------------------ */
+html[data-labels='icons'] .glance-pill > button,
+html[data-labels='icons'] .glance-pill .glance-fav-btn,
+.glance-pill.is-tight > button,
+.glance-pill.is-tight .glance-conn-btn {
+  width: 36px;
+  padding: 0;
+  justify-content: center;
+  gap: 0;
+}
+
+html[data-labels='icons'] .glance-pill .btn-label,
+.glance-pill.is-tight .btn-label,
+.glance-pill.is-tight .glance-conn-label {
+  display: none;
+}
+
+/* --- pestañas del panel izquierdo ----------------------------------------- */
+html[data-labels='icons'] .side-tab {
+  padding: 5px 9px;
+  gap: 0;
+}
+
+html[data-labels='icons'] .side-tab .btn-label,
+html[data-labels='icons'] .chats-side-new .btn-label,
+html[data-labels='icons'] .ws-where-label {
+  display: none;
+}
+
+/* --- explorador: pie con botones de icono ---------------------------------- */
+html[data-labels='icons'] .ws-mini-btn {
+  padding: 5px 8px;
+  gap: 0;
+}
+
+html[data-labels='icons'] .ws-mini-btn .btn-label {
+  display: none;
+}

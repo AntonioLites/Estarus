@@ -1,0 +1,412 @@
+/* Biblioteca — rediseño angular. El mismo idioma que Ajustes (settings.css):
+   nada de cajas redondeadas ni tarjetas con sombra — hairlines que separan,
+   tipografía que jerarquiza y controles rectangulares. Una hoja técnica, no un
+   juguete. Los nombres de clase se conservan (los hooks de JS no se rompen). */
+
+/* El radio global del tema no rige aquí: dentro de la Biblioteca, todo es recto.
+   (Los puntos de color de la lista van con borderRadius inline: son marcadores,
+   no cajas, y quedan como están.) */
+.knowledge-view, .knowledge-view * { border-radius: 0; }
+.knowledge-view :focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: -2px;
+}
+
+.knowledge-view { height: 100%; min-height: 680px; padding: 24px 25px 25px; display: flex; flex-direction: column; overflow: hidden; }
+.knowledge-header { min-height: 75px; padding: 0 2px 18px; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.knowledge-title { display: flex; align-items: center; gap: 15px; }
+.knowledge-logo { width: 50px; height: 50px; display: grid; place-items: center; color: var(--accent-bright); background: transparent; border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line-strong)); }
+.knowledge-title > div { display: flex; flex-direction: column; }
+.knowledge-title > div > span { color: var(--muted); font-size: .72rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.knowledge-title h1 { margin: 2px 0; font-size: 1.65rem; font-weight: 650; letter-spacing: -.02em; }
+.knowledge-title p { margin: 0; max-width: 560px; color: var(--muted); font-size: .88rem; }
+.knowledge-actions { display: flex; gap: 8px; }
+/* Botón llano al estilo .set-plain-button de Ajustes: borde fino, sin relleno. */
+.knowledge-actions button { height: 36px; padding: 0 12px; display: flex; align-items: center; gap: 7px; color: var(--text-soft); background: transparent; border: 1px solid var(--line-strong); font-size: .8rem; font-weight: 600; cursor: pointer; transition: color .14s ease, border-color .14s ease; }
+.knowledge-actions button:hover { color: var(--accent-bright); border-color: var(--accent); }
+
+/* ── Barra principal: búsqueda protagonista + vistas + acción nueva ─────── */
+.knowledge-toolbar { padding: 8px 10px; display: flex; align-items: center; gap: 9px; background: var(--surface); border: 1px solid var(--line); border-bottom: 0; }
+.knowledge-toolbar > label { flex: 1 1 auto; max-width: 520px; height: 33px; padding: 0 9px; display: flex; align-items: center; gap: 7px; color: var(--muted); background: color-mix(in srgb, var(--bg) 72%, transparent); border: 1px solid var(--line-strong); }
+.knowledge-toolbar > label:focus-within { border-color: var(--accent); }
+.knowledge-toolbar input { min-width: 0; flex: 1; color: var(--text); background: transparent; border: 0; outline: 0; font-size: .84rem; }
+.knowledge-toolbar label button { display: grid; place-items: center; color: var(--muted); background: transparent; border: 0; cursor: pointer; }
+.knowledge-ops { display: flex; gap: 6px; align-items: center; }
+/* Selector único de vistas (idioma .set-seg de Ajustes). */
+.knowledge-modes { margin-left: auto; display: flex; border: 1px solid var(--line-strong); background: transparent; }
+.knowledge-modes button { height: 30px; padding: 0 12px; display: flex; align-items: center; gap: 5px; color: var(--muted); background: transparent; border: 0; border-right: 1px solid var(--line); font-size: .76rem; font-weight: 600; cursor: pointer; transition: color .14s ease, background .14s ease; }
+.knowledge-modes button:last-child { border-right: 0; }
+.knowledge-modes button:hover { color: var(--text); }
+.knowledge-modes button.active { color: var(--text); background: color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: inset 0 -2px 0 var(--accent); }
+/* Acción principal: sin gradiente; el acento vive en el borde y el texto. */
+.knowledge-toolbar .new-knowledge-note { height: 32px; padding: 0 13px; display: flex; align-items: center; gap: 7px; color: var(--accent-bright); background: transparent; border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line-strong)); font-size: .8rem; font-weight: 650; cursor: pointer; transition: color .14s ease, border-color .14s ease; }
+.knowledge-toolbar .new-knowledge-note:hover { color: var(--accent-bright); border-color: var(--accent); }
+.refresh-knowledge { width: 32px; height: 32px; flex: 0 0 32px; display: grid; place-items: center; color: var(--text-soft); background: transparent; border: 1px solid var(--line-strong); cursor: pointer; }
+.refresh-knowledge:hover { color: var(--text); border-color: var(--accent); }
+
+/* ── Fila secundaria: cifras y utilidades discretas ─────────────────────── */
+.knowledge-subbar { min-height: 34px; padding: 4px 10px; display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-bottom: 0; }
+.knowledge-stats { display: flex; gap: 6px; }
+.knowledge-stats span { padding: 4px 8px; display: flex; align-items: center; gap: 5px; color: var(--text-soft); background: transparent; border: 1px solid var(--line); font-size: .72rem; }
+.knowledge-stats svg:first-child { color: var(--accent-bright); }
+.knowledge-subbar .knowledge-to-switcher { margin-left: auto; }
+.knowledge-subbar .knowledge-to-switcher, .knowledge-subbar .knowledge-sort-toggle { height: 25px; padding: 0 9px; }
+.knowledge-to-switcher { display: inline-flex; align-items: center; gap: 6px; color: var(--text-soft); background: transparent; border: 1px solid var(--line); font-size: .74rem; cursor: pointer; }
+.knowledge-to-switcher:hover { color: var(--text); border-color: var(--accent); }
+.knowledge-sort-toggle { background: transparent; border: 1px solid var(--line); color: var(--text-soft); padding: 2px 8px; font-size: .74rem; cursor: pointer; }
+.knowledge-sort-toggle:hover { border-color: var(--accent); color: var(--text); }
+
+.knowledge-workspace { position: relative; min-height: 0; flex: 1; display: grid; grid-template-columns: 216px minmax(430px, 1fr) 292px; grid-template-rows: minmax(0, 1fr); overflow: hidden; background: var(--bg); border: 1px solid var(--line); }
+/* Modo inmersivo (Constelación): las columnas laterales se retiran y el cielo
+   recupera todo el ancho; el panel de detalle vuelve como capa flotante. */
+.knowledge-workspace.immersive { grid-template-columns: minmax(430px, 1fr); }
+.knowledge-workspace.immersive > .knowledge-folders { display: none; }
+.knowledge-workspace.immersive > .knowledge-detail {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(360px, 92%);
+  border-left: 1px solid var(--line);
+  box-shadow: -18px 0 48px rgba(0, 0, 0, .45);
+  transform: translateX(104%);
+  /* Cerrado: fuera Y oculto del todo — si no, el borde y la sombra asoman
+     por el borde de la página como una línea fantasma sobre el cielo. */
+  visibility: hidden;
+  transition: transform .2s ease-out, visibility 0s linear .2s;
+  z-index: 5;
+}
+.knowledge-workspace.immersive > .knowledge-detail.open {
+  transform: translateX(0);
+  visibility: visible;
+  transition: transform .2s ease-out;
+}
+.knowledge-folders, .knowledge-detail { min-height: 0; padding: 15px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 14%, transparent) transparent; background: var(--surface); }
+.knowledge-folders { border-right: 1px solid var(--line); }
+.knowledge-detail { border-left: 1px solid var(--line); }
+
+/* ── Sidebar: grupos con eyebrow, filas con hairline, sin tarjetas ──────── */
+.vault-card { padding: 9px 2px; display: flex; align-items: center; gap: 9px; background: transparent; border: 0; border-bottom: 1px solid var(--line); }
+.vault-card > span { width: 33px; height: 33px; display: grid; place-items: center; color: var(--accent-bright); background: transparent; border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line-strong)); }
+.vault-card > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.vault-card strong { overflow: hidden; font-size: .8rem; text-overflow: ellipsis; white-space: nowrap; }
+.vault-card small { overflow: hidden; color: var(--muted); font-size: .68rem; text-overflow: ellipsis; white-space: nowrap; }
+.knowledge-side-label { display: block; margin: 18px 2px 7px; color: var(--muted); font-size: .68rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.knowledge-folders > button { width: 100%; min-height: 33px; padding: 0 8px; display: grid; grid-template-columns: 9px minmax(0, 1fr) auto; align-items: center; gap: 8px; color: var(--text-soft); background: transparent; border: 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); cursor: pointer; text-align: left; text-transform: capitalize; transition: background .12s ease, color .12s ease; }
+.knowledge-folders > button:hover { background: color-mix(in srgb, var(--text) 2.5%, transparent); color: var(--text); }
+.knowledge-folders > button.active { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
+.knowledge-folders > button i { width: 7px; height: 7px; border-radius: 50%; }
+.knowledge-folders > button span { font-size: .78rem; font-weight: 600; }
+.knowledge-folders > button b { color: var(--muted); font-size: .7rem; font-variant-numeric: tabular-nums; }
+/* Panel de etiquetas con recuento (al estilo Obsidian): clic y filtra la búsqueda. */
+.kb-tag-panel { display: flex; flex-direction: column; gap: 0; }
+.knowledge-folders .kb-tag-panel button { width: 100%; min-height: 31px; padding: 0 8px; display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: 8px; color: var(--text-soft); background: transparent; border: 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); cursor: pointer; text-align: left; transition: background .12s ease, color .12s ease; }
+.knowledge-folders .kb-tag-panel button:hover { background: color-mix(in srgb, var(--text) 2.5%, transparent); color: var(--text); }
+.knowledge-folders .kb-tag-panel button.active { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
+.knowledge-folders .kb-tag-panel button .kb-tag-hash { color: var(--accent-bright); font-weight: 700; font-size: .8rem; text-align: center; }
+.knowledge-folders .kb-tag-panel button span { font-size: .76rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.knowledge-folders .kb-tag-panel button b { color: var(--muted); font-size: .7rem; font-variant-numeric: tabular-nums; }
+/* Nota plegable de compatibilidad: una línea, no una tarjeta. */
+.obsidian-compatible { margin-top: 20px; border-top: 1px solid var(--line); }
+.obsidian-compatible summary { padding: 9px 2px; display: flex; align-items: center; gap: 8px; color: var(--text-soft); font-size: .74rem; font-weight: 600; cursor: pointer; list-style: none; }
+.obsidian-compatible summary::-webkit-details-marker { display: none; }
+.obsidian-compatible summary::before { content: '+'; color: var(--accent); font-weight: 700; margin-right: 2px; }
+.obsidian-compatible[open] summary::before { content: '−'; }
+.obsidian-compatible summary svg { color: var(--accent-bright); }
+.obsidian-compatible p { margin: 2px 0 10px; padding: 0 2px; color: var(--muted); font-size: .72rem; line-height: 1.55; }
+.obsidian-compatible code { color: var(--accent-bright); }
+
+.knowledge-space { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.knowledge-loading { height: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--muted); }
+/* Estado vacío de la bóveda: para qué sirve esta pantalla, con CTA. */
+.knowledge-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 30px; text-align: center; }
+.knowledge-empty svg { margin-bottom: 8px; color: var(--muted); }
+.knowledge-empty strong { color: var(--text); font-size: 1.05rem; }
+.knowledge-empty p { margin: 0; max-width: 430px; color: var(--muted); font-size: .82rem; line-height: 1.6; }
+.knowledge-empty code { color: var(--accent-bright); }
+.knowledge-empty button { margin-top: 14px; height: 36px; padding: 0 14px; display: inline-flex; align-items: center; gap: 7px; color: var(--accent-bright); background: transparent; border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line-strong)); font-size: .8rem; font-weight: 650; cursor: pointer; transition: border-color .14s ease; }
+.knowledge-empty button:hover { border-color: var(--accent); }
+.stellar-canvas-shell { position: absolute; inset: 0; overflow: hidden; }
+.stellar-canvas-shell canvas { display: block; touch-action: none; }
+.stellar-zoom { position: absolute; right: 13px; top: 13px; padding: 3px; display: flex; flex-direction: column; gap: 3px; background: rgba(12,15,23,.78); border: 1px solid rgba(255,255,255,.09); backdrop-filter: blur(8px); }
+.stellar-zoom button { width: 29px; height: 29px; display: grid; place-items: center; color: var(--text-soft); background: transparent; border: 0; cursor: pointer; }
+.stellar-zoom button:hover { color: #fff; background: rgba(255,255,255,.05); }
+.stellar-instructions { position: absolute; left: 50%; bottom: 13px; transform: translateX(-50%); padding: 7px 11px; display: flex; align-items: center; gap: 6px; color: var(--text-soft); background: rgba(10,13,20,.75); border: 1px solid rgba(255,255,255,.07); font-size: .72rem; white-space: nowrap; backdrop-filter: blur(8px); }
+
+.knowledge-file-list { height: 100%; padding: 0; overflow-y: auto; background: transparent; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 14%, transparent) transparent; }
+.knowledge-file-list > header, .knowledge-file-list > button { min-height: 44px; display: grid; grid-template-columns: minmax(210px, 1fr) 90px 82px 92px; align-items: center; gap: 10px; }
+.knowledge-file-list > header { position: sticky; top: 0; z-index: 2; padding: 0 11px; color: var(--muted); background: var(--surface); border-bottom: 1px solid var(--line-strong); font-size: .68rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.knowledge-file-list > button { width: 100%; padding: 8px 11px; color: var(--text-soft); background: transparent; border: 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); cursor: pointer; text-align: left; font-size: .76rem; }
+.knowledge-file-list > button:hover, .knowledge-file-list > button.active { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.knowledge-file-list > button.active { box-shadow: inset 2px 0 0 var(--accent); }
+.knowledge-file-list > button > span:first-child { min-width: 0; display: flex; align-items: center; gap: 8px; }
+.knowledge-file-list > button > span:first-child > i { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; box-shadow: 0 0 8px currentColor; }
+.knowledge-file-list > button > span:first-child > span { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.knowledge-file-list strong { overflow: hidden; color: var(--text); font-size: .8rem; text-overflow: ellipsis; white-space: nowrap; }
+.knowledge-file-list small { overflow: hidden; color: var(--muted); font-size: .7rem; text-overflow: ellipsis; white-space: nowrap; }
+
+.knowledge-detail-empty { height: 100%; padding: 28px 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--accent-bright); text-align: center; }
+.knowledge-detail-empty strong { margin-top: 12px; color: var(--text-soft); font-size: .92rem; }
+.knowledge-detail-empty p { margin: 6px 0 0; color: var(--muted); font-size: .78rem; line-height: 1.5; }
+.knowledge-detail > header { display: flex; align-items: flex-start; justify-content: space-between; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.knowledge-detail > header > div { min-width: 0; display: flex; flex-direction: column; }
+.knowledge-detail > header span { font-size: .68rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.knowledge-detail h2 { margin: 4px 0 3px; overflow: hidden; font-size: 1.18rem; text-overflow: ellipsis; }
+.knowledge-detail header small { overflow: hidden; color: var(--muted); font-size: .7rem; text-overflow: ellipsis; white-space: nowrap; }
+.knowledge-detail header > button { width: 29px; height: 29px; flex: 0 0 29px; display: grid; place-items: center; color: var(--text-soft); background: transparent; border: 0; cursor: pointer; }
+.knowledge-detail header > button:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.note-metrics { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 5px; }
+.note-metrics span { padding: 4px 8px; display: flex; align-items: center; gap: 4px; color: var(--text-soft); background: transparent; border: 1px solid var(--line); font-size: .72rem; }
+.note-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.note-tag-pill { padding: 4px 9px; font-size: .72rem; color: var(--text-soft); background: transparent; border: 1px solid var(--line); cursor: pointer; transition: background .12s ease, color .12s ease, border-color .12s ease; }
+.note-tag-pill:hover { background: color-mix(in srgb, var(--text) 4%, transparent); color: var(--text); }
+.note-tag-pill.active { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--text); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+
+.knowledge-preview { margin-top: 13px; padding: 13px; background: transparent; border: 1px solid var(--line); overflow-y: auto; max-height: calc(100% - 180px); }
+/* Nota completa renderizada (títulos, listas, negritas, enlaces). */
+.knowledge-note-body { color: var(--text-soft); font-size: .86rem; line-height: 1.6; overflow-wrap: break-word; }
+.knowledge-note-body h3, .knowledge-note-body h4, .knowledge-note-body h5 { margin: 14px 0 6px; color: var(--text); }
+.knowledge-note-body h3 { font-size: 1.02rem; }
+.knowledge-note-body h4 { font-size: .94rem; }
+.knowledge-note-body h5 { font-size: .88rem; }
+.kb-li { position: relative; padding-left: 15px; margin: 3px 0; }
+.kb-li::before { content: '•'; position: absolute; left: 2px; color: var(--accent-bright); }
+.kb-link { color: var(--accent-bright); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.knowledge-preview > div { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 4px; }
+.knowledge-preview > div span { padding: 3px 7px; color: var(--accent-bright); background: color-mix(in srgb, var(--accent) 8%, transparent); font-size: .72rem; }
+.knowledge-editor { width: 100%; flex: 1; min-height: 260px; margin-top: 13px; padding: 12px; color: var(--text); background: color-mix(in srgb, var(--bg) 80%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line-strong)); outline: 0; resize: none; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .8rem; line-height: 1.55; }
+.knowledge-detail-actions { margin-top: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.knowledge-detail-actions button { min-height: 34px; padding: 5px 7px; display: flex; align-items: center; justify-content: center; gap: 5px; color: var(--text-soft); background: transparent; border: 1px solid var(--line-strong); font-size: .76rem; font-weight: 600; cursor: pointer; transition: color .14s ease, border-color .14s ease; }
+.knowledge-detail-actions button:hover { color: var(--accent-bright); border-color: var(--accent); }
+.knowledge-detail-actions .save-note { color: var(--accent-bright); background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong)); }
+.note-saved { margin-top: 8px; display: flex; align-items: center; gap: 5px; color: var(--mint); font-size: .74rem; }
+.related-label { margin-top: 17px; }
+.note-location { padding: 8px 2px; display: grid; grid-template-columns: 19px minmax(0, 1fr) 15px; align-items: center; gap: 7px; color: var(--text-soft); background: transparent; border-bottom: 1px solid var(--line); }
+.note-location > span { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.note-location strong { overflow: hidden; color: var(--text-soft); font-size: .76rem; text-overflow: ellipsis; white-space: nowrap; }
+.note-location small { font-size: .7rem; color: var(--muted); }
+
+.new-note-dialog { width: min(500px, 100%); padding: 22px; background: var(--surface-2); border: 1px solid var(--line-strong); box-shadow: 0 28px 80px rgba(0,0,0,.55); }
+.new-note-dialog header { display: flex; align-items: flex-start; justify-content: space-between; }
+.new-note-dialog header > div { display: flex; flex-direction: column; }
+.new-note-dialog header span { color: var(--muted); font-size: .7rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.new-note-dialog h2 { margin: 4px 0 0; font-size: 1.3rem; }
+.new-note-dialog header button { width: 30px; height: 30px; display: grid; place-items: center; color: var(--text-soft); background: transparent; border: 0; cursor: pointer; }
+.new-note-dialog > label, .new-note-grid label { margin-top: 15px; display: flex; flex-direction: column; gap: 6px; }
+.new-note-dialog label > span { color: var(--text-soft); font-size: .78rem; font-weight: 700; }
+.new-note-dialog input, .new-note-dialog select, .new-note-dialog textarea { width: 100%; color: var(--text); background: color-mix(in srgb, var(--bg) 80%, transparent); border: 1px solid var(--line-strong); border-radius: 2px; outline: 0; }
+.new-note-dialog input, .new-note-dialog select { height: 38px; padding: 0 10px; font-size: .84rem; }
+.new-note-dialog textarea { padding: 10px; resize: vertical; font-size: .82rem; line-height: 1.5; }
+.new-note-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.new-note-footer { margin-top: 15px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.new-note-footer small { color: var(--muted); font-size: .74rem; }
+.new-note-footer button { height: 36px; padding: 0 13px; display: flex; align-items: center; gap: 6px; color: var(--accent-bright); background: transparent; border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line-strong)); font-size: .82rem; font-weight: 650; cursor: pointer; transition: border-color .14s ease; }
+.new-note-footer button:hover { border-color: var(--accent); }
+.knowledge-toast { position: fixed; z-index: 1000; right: 24px; bottom: 24px; max-width: 430px; padding: 10px 12px; display: flex; align-items: center; gap: 10px; color: var(--text); background: var(--surface-2); border: 1px solid var(--line-strong); box-shadow: var(--shadow); font-size: .8rem; }
+.knowledge-toast button { margin-left: auto; display: grid; place-items: center; color: var(--text-soft); background: transparent; border: 0; cursor: pointer; }
+@media (max-width: 1280px) {
+  .knowledge-workspace { grid-template-columns: 186px minmax(390px, 1fr) 262px; }
+  .knowledge-view { padding-inline: 16px; }
+  .knowledge-stats { display: none; }
+}
+
+/* Grafo de conexiones: fondo sutil con viñeta; el canvas pinta encima. */
+.stellar-canvas-shell { background: radial-gradient(circle at 50% 38%, color-mix(in srgb, var(--accent) 6%, var(--bg)), var(--bg) 74%); cursor: grab; }
+.stellar-canvas-shell:active { cursor: grabbing; }
+
+/* ── Biblioteca estilo Obsidian: wikilinks, etiquetas, switcher ──────── */
+/* [[enlace]] pintado en el cuerpo de la nota; fantasma si la diana no
+   existe todavía — el clic la nace. */
+.kb-wikilink { cursor: pointer; font-weight: 600; text-decoration: none; border-bottom: 1px dotted color-mix(in srgb, var(--accent) 55%, transparent); }
+.kb-wikilink:hover { color: var(--accent-bright); border-bottom-style: solid; }
+.kb-wikilink.ghost { color: var(--muted); border-bottom-color: rgba(255,255,255,.18); }
+.kb-wikilink.ghost:hover { color: var(--text-soft); }
+/* #etiqueta inline: chip discreta, clic filtra la búsqueda. */
+.kb-tag { cursor: pointer; color: var(--accent-bright); background: color-mix(in srgb, var(--accent) 12%, transparent); padding: 0 4px; border-radius: 2px; font-size: .92em; }
+.kb-tag:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+
+/* Sección de enlaces del panel de detalle (clásica). */
+.kb-note-links { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+.kb-note-links button { display: flex; align-items: center; gap: 7px; padding: 5px 8px; text-align: left; color: var(--text); background: transparent; border: 1px solid var(--line); font-size: .78rem; cursor: pointer; }
+.kb-note-links button:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+.kb-note-links button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Fila de mención sin enlazar: título + botón «Enlazar» (al estilo Obsidian). */
+.kb-mention-row { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.kb-mention-row > button:first-child { flex: 1 1 auto; min-width: 0; }
+.kb-note-links .kb-mention-link { flex: 0 0 auto; padding: 5px 7px; gap: 5px; color: var(--muted); font-size: .68rem; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; white-space: nowrap; }
+.kb-note-links .kb-mention-link:hover { color: var(--accent-bright); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.kb-note-links .kb-mention-link:disabled { opacity: .55; cursor: progress; }
+.ghost-target { border-style: dashed !important; color: var(--text-soft) !important; }
+.kb-ghost-dot { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; border: 1px dashed var(--muted); }
+.related-label { display: block; margin-top: 14px; color: var(--muted); font-size: .68rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+
+/* Cabecera de la nota con botoncito de renombrado. */
+.kb-note-head { min-width: 0; flex: 1 1 auto; }
+.kb-note-head h2 { display: flex; align-items: center; gap: 6px; }
+.kb-rename { width: 21px; height: 21px; display: grid; place-items: center; color: var(--muted); background: transparent; border: 0; cursor: pointer; }
+.kb-rename:hover { color: var(--accent-bright); background: color-mix(in srgb, var(--text) 5%, transparent); }
+.kb-rename-row { display: flex; align-items: center; gap: 6px; margin: 4px 0 3px; }
+.kb-rename-row input { flex: 1 1 auto; height: 27px; padding: 0 8px; color: var(--text); background: color-mix(in srgb, var(--bg) 80%, transparent); border: 1px solid var(--line-strong); border-radius: 2px; outline: 0; font-size: .84rem; }
+.kb-rename-row input:focus { border-color: var(--accent); }
+
+/* Quick switcher (Ctrl+O): caparazón centrada al estilo Obsidian. */
+.ks-overlay { position: fixed; z-index: 1200; inset: 0; display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh; background: rgba(5,7,12,.62); backdrop-filter: blur(3px); }
+.ks-card { width: min(560px, 92vw); overflow: hidden; background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 0; box-shadow: 0 26px 88px rgba(0,0,0,.6); }
+.ks-input { display: flex; align-items: center; gap: 8px; padding: 11px 13px; border-bottom: 1px solid var(--line); }
+.ks-input input { flex: 1 1 auto; min-width: 0; color: var(--text); background: transparent; border: 0; outline: 0; font-size: .95rem; }
+.ks-input input::placeholder { color: var(--muted); }
+.ks-input kbd, .ks-hint kbd { padding: 1px 5px; color: var(--text-soft); background: rgba(255,255,255,.06); border: 1px solid var(--line); border-radius: 2px; font-size: .66rem; font-family: inherit; }
+.ks-list { max-height: 320px; overflow-y: auto; padding: 6px; }
+.ks-item { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 9px; text-align: left; color: var(--text); background: transparent; border: 0; font-size: .82rem; cursor: pointer; }
+.ks-item i { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; }
+.ks-item .ks-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ks-item small { margin-left: auto; color: var(--muted); font-size: .68rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 38%; }
+.ks-item.cur { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.ks-create { color: var(--accent-bright); }
+.ks-empty { padding: 18px 12px; text-align: center; color: var(--muted); font-size: .78rem; }
+.ks-hint { display: flex; align-items: center; gap: 5px; padding: 7px 12px; color: var(--muted); font-size: .68rem; border-top: 1px solid var(--line); }
+
+/* ── Autocompletado [[ en el editor ─────────────────────────────────── */
+.kb-editor-wrap { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
+.kb-suggest { position: absolute; z-index: 30; right: 10px; bottom: 10px; left: 10px; display: flex; flex-direction: column; overflow: hidden; background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 0; box-shadow: 0 18px 48px rgba(0,0,0,.55); }
+.kb-suggest button { display: flex; align-items: center; gap: 8px; padding: 7px 11px; text-align: left; color: var(--text); background: transparent; border: 0; font-size: .8rem; cursor: pointer; }
+.kb-suggest button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kb-suggest button.cur { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.kb-suggest button:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.kb-suggest small { display: flex; align-items: center; gap: 5px; padding: 5px 11px; color: var(--muted); font-size: .66rem; border-top: 1px solid var(--line); }
+.kb-suggest kbd { padding: 0 5px; color: var(--text-soft); background: rgba(255,255,255,.06); border: 1px solid var(--line); border-radius: 2px; font-family: inherit; }
+.kb-insert-date { position: absolute; top: 8px; right: 12px; z-index: 5; display: flex; align-items: center; gap: 6px; padding: 4px 9px; font-size: .72rem; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line-strong); cursor: pointer; opacity: .85; }
+.kb-insert-date:hover { opacity: 1; color: var(--text); }
+.rn-copy-heading { margin-left: 8px; padding: 0 6px; font-size: .68rem; line-height: 1.4; color: var(--muted); background: transparent; border: 1px solid var(--line); cursor: pointer; opacity: .35; }
+.rn-copy-heading:hover { opacity: 1; color: var(--text); border-color: var(--line-strong); }
+.rn-outline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; padding: 7px 9px; background: transparent; border: 1px solid var(--line); }
+.rn-outline-label { font-size: .66rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-right: 2px; white-space: nowrap; }
+.rn-outline-chip { padding: 3px 9px; font-size: .72rem; color: var(--muted); background: transparent; border: 1px solid var(--line-strong); cursor: pointer; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rn-outline-chip.active { color: var(--text); background: color-mix(in srgb, var(--accent) 14%, transparent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.rn-outline-chip:hover { color: var(--text); background: var(--surface); }
+.rn-props { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.rn-prop { padding: 2px 8px; font-size: .68rem; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rn-table { border-collapse: collapse; margin: 6px 0 10px; font-size: .82rem; }
+.rn-table th, .rn-table td { padding: 3px 9px; border: 1px solid var(--line-strong); text-align: left; }
+.rn-table th { background: var(--surface-2); font-weight: 600; }
+.kb-task { gap: 7px; }
+.rn-task-box { color: var(--muted); font-size: .92rem; line-height: 1; }
+.rn-fn-ref { color: var(--muted); font-size: .72em; margin: 0 1px; }
+.rn-footnotes { margin-top: 14px; padding-top: 8px; border-top: 1px solid var(--line); font-size: .8rem; color: var(--muted); }
+.rn-fn sup { margin-right: 4px; }
+.rn-quote { margin: 3px 0; padding: 1px 0 1px 11px; border-left: 3px solid var(--line-strong); color: var(--text-soft); }
+.rn-hr { border: 0; border-top: 1px solid var(--line-strong); margin: 12px 0; }
+.rn-mark { background: rgba(255, 214, 89, .35); color: inherit; border-radius: 2px; padding: 0 3px; }
+.rn-del { text-decoration: line-through; color: var(--muted); }
+.rn-em { font-style: italic; }
+.rn-callout { margin: 8px 0; padding: 8px 12px; background: var(--surface-2); border: 1px solid var(--line); border-left: 3px solid var(--accent); }
+.rn-callout-head { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; }
+.rn-callout-icon { color: var(--accent); font-size: .9rem; line-height: 1; }
+.rn-callout-title { font-weight: 600; font-size: .86rem; }
+.rn-callout-body { line-height: 1.5; }
+.kb-li.kb-li-ordered::before { content: none; }
+.rn-li-num { color: var(--accent-bright); margin-right: 6px; font-variant-numeric: tabular-nums; }
+
+/* ── Bloques de código ``` ──────────────────────────────────────────── */
+.rn-pre { position: relative; margin: 8px 0; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--line); overflow-x: auto; }
+.rn-pre-copy { position: absolute; top: 6px; right: 8px; padding: 2px 8px; font-size: .68rem; color: var(--text-soft); background: rgba(255,255,255,.05); border: 1px solid var(--line); cursor: pointer; opacity: 0; transition: opacity 120ms ease, background 120ms ease; }
+.rn-pre:hover .rn-pre-copy, .rn-pre-copy:focus-visible { opacity: 1; }
+.rn-pre-copy:hover { background: rgba(255,255,255,.1); color: var(--text); }
+.rn-pre code { display: block; white-space: pre; font-size: .8rem; line-height: 1.55; }
+.rn-pre-lang { position: absolute; top: 6px; right: 10px; font-size: .62rem; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+
+/* ── Transclusion ![[Nota]] ─────────────────────────────────────────── */
+.kb-embed { display: block; margin: 8px 0 8px 12px; padding: 6px 10px; border-left: 3px solid var(--line-strong); background: rgba(255,255,255,.02); }
+.kb-embed .kb-embed { margin-left: 10px; }
+.kb-embed.kb-embed-deep { margin-left: 12px; }
+.knowledge-trash-btn { display: flex; align-items: center; gap: 5px; padding: 5px 9px; font-size: .74rem; color: var(--text-soft); background: transparent; border: 1px solid var(--line); cursor: pointer; transition: color 120ms ease, border-color 120ms ease; }
+.knowledge-trash-btn:hover { color: #e5484d; border-color: color-mix(in srgb, #e5484d 55%, transparent); }
+.kb-embed-head { display: block; padding: 0; color: var(--text-soft); background: transparent; border: 0; font-size: .72rem; cursor: pointer; }
+.kb-embed-head:hover { color: var(--accent); }
+.kb-embed small { display: block; color: var(--muted); font-size: .68rem; }
+.kb-embed-miss .kb-embed-head { color: var(--muted); text-decoration: underline dotted; }
+.kb-embed-body { margin-top: 4px; font-size: .86rem; }
+
+/* ── Vista rápida de enlaces ────────────────────────────────────────── */
+.kb-peek { position: fixed; z-index: 60; display: block; width: 320px; max-height: 340px; overflow: auto; padding: 9px 11px; background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 0; box-shadow: 0 18px 48px rgba(0,0,0,.6); }
+.kb-peek small { display: block; color: var(--muted); font-size: .7rem; }
+
+/* ── Ruta del centro ────────────────────────────────────────────────── */
+.kb-path { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 6px 0 2px; font-size: .72rem; color: var(--muted); }
+.kb-path-label { color: var(--text-soft); }
+.kb-path-step { display: inline-flex; align-items: center; gap: 6px; }
+.kb-path-step button { padding: 1px 8px; color: var(--accent); background: transparent; border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); font-size: .7rem; cursor: pointer; }
+.kb-path-step button:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.kb-path-step em { font-style: normal; color: var(--text); }
+.kb-path-arrow { color: var(--muted); }
+
+/* ── Modo cielo (Constelación): TODA la página es el firmamento ──────────
+   El cielo vive a nivel de página, detrás del chrome; la cabecera, la barra
+   y la subbarra flotan sobre él en cristal semitransparente — mismos sitios,
+   mismos botones, misma funcionalidad, sin paneles macizos que lo tapen.
+   Solo aplica en modo Constelación: Lista y Mapa quedan como están. */
+.knowledge-view.sky-mode { position: relative; color: #e8ecf8; }
+.knowledge-view.sky-mode .knowledge-logo { color: #b9a6ff; border-color: rgba(255, 255, 255, .16); }
+.knowledge-view.sky-mode .knowledge-title > div > span { color: rgba(226, 232, 248, .55); }
+.knowledge-view.sky-mode .knowledge-title h1 { color: #f2f4fc; }
+.knowledge-view.sky-mode .knowledge-title p { color: rgba(226, 232, 248, .62); }
+.knowledge-view.sky-mode .knowledge-actions button,
+.knowledge-view.sky-mode .knowledge-to-switcher,
+.knowledge-view.sky-mode .knowledge-sort-toggle,
+.knowledge-view.sky-mode .refresh-knowledge {
+  color: #dfe5f4;
+  background: rgba(255, 255, 255, .06);
+  border-color: rgba(255, 255, 255, .12);
+}
+.knowledge-view.sky-mode .knowledge-actions button:hover,
+.knowledge-view.sky-mode .knowledge-to-switcher:hover,
+.knowledge-view.sky-mode .knowledge-sort-toggle:hover,
+.knowledge-view.sky-mode .refresh-knowledge:hover { color: #fff; border-color: rgba(255, 255, 255, .26); background: rgba(255, 255, 255, .1); }
+.knowledge-view.sky-mode .knowledge-toolbar,
+.knowledge-view.sky-mode .knowledge-subbar {
+  background: transparent;
+  border: 0;
+}
+.knowledge-view.sky-mode .knowledge-toolbar > label {
+  background: rgba(255, 255, 255, .06);
+  border: 1px solid rgba(255, 255, 255, .12);
+  color: rgba(226, 232, 248, .6);
+}
+.knowledge-view.sky-mode .knowledge-toolbar > label:focus-within { border-color: rgba(169, 151, 255, .55); color: rgba(226, 232, 248, .8); }
+.knowledge-view.sky-mode .knowledge-toolbar input { color: #eef1fb; }
+.knowledge-view.sky-mode .knowledge-toolbar input::placeholder { color: rgba(226, 232, 248, .4); }
+.knowledge-view.sky-mode .knowledge-toolbar label button { color: rgba(226, 232, 248, .6); }
+.knowledge-view.sky-mode .note-tag-pill { color: rgba(226, 232, 248, .7); background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .12); }
+.knowledge-view.sky-mode .note-tag-pill:hover { color: #fff; background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .26); }
+.knowledge-view.sky-mode .note-tag-pill:hover { color: #fff; background: rgba(255, 255, 255, .1); }
+.knowledge-view.sky-mode .knowledge-modes { background: rgba(10, 14, 28, .4); border-color: rgba(255, 255, 255, .12); }
+.knowledge-view.sky-mode .knowledge-modes button { color: rgba(226, 232, 248, .55); border-right-color: rgba(255, 255, 255, .08); }
+.knowledge-view.sky-mode .knowledge-modes button:hover { color: #eef1fb; background: rgba(255, 255, 255, .06); }
+.knowledge-view.sky-mode .knowledge-modes button.active { color: #eef1fb; background: rgba(139, 122, 255, .22); box-shadow: inset 0 -2px 0 #b9a6ff; }
+.knowledge-view.sky-mode .knowledge-toolbar .new-knowledge-note {
+  color: #e6ddff;
+  background: rgba(124, 98, 255, .18);
+  border-color: rgba(170, 150, 255, .55);
+}
+.knowledge-view.sky-mode .knowledge-toolbar .new-knowledge-note:hover { background: rgba(124, 98, 255, .28); border-color: rgba(190, 170, 255, .7); }
+.knowledge-view.sky-mode .knowledge-stats span { color: rgba(226, 232, 248, .78); background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .12); }
+.knowledge-view.sky-mode .knowledge-stats svg:first-child { color: #b9a6ff; }
+/* El centro deja pasar los clics al cielo; solo el panel flotante los captura. */
+.knowledge-view.sky-mode .knowledge-workspace { background: transparent; border: 0; pointer-events: none; }
+.knowledge-view.sky-mode .knowledge-workspace .knowledge-space { pointer-events: none; }
+.knowledge-view.sky-mode .knowledge-workspace .knowledge-detail { pointer-events: auto; }
+.knowledge-view.sky-mode .knowledge-workspace.immersive > .knowledge-detail {
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+}
+.knowledge-view.sky-mode .knowledge-empty { pointer-events: auto; }
+.knowledge-view.sky-mode .knowledge-empty strong { color: #f2f4fc; }
+.knowledge-view.sky-mode .knowledge-empty p { color: rgba(226, 232, 248, .65); }
+.knowledge-view.sky-mode .knowledge-empty svg { color: #b9a6ff; }
+/* El chrome debe pintarse SIEMPRE por encima del cielo absoluto: sin el
+   backdrop-filter (que lo elevaba sin querer), cabecera, barra y subbarra
+   vuelven a quedarse debajo del firmamento y desaparecen. Con z-index
+   explícito quedan sobre el cielo — sin bordes y sin difuminado. */
+.knowledge-view.sky-mode > .knowledge-header,
+.knowledge-view.sky-mode > .knowledge-toolbar,
+.knowledge-view.sky-mode > .knowledge-subbar,
+.knowledge-view.sky-mode > .knowledge-workspace { position: relative; z-index: 1; }

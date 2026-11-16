@@ -1,0 +1,325 @@
+/* ══════════════════════════════════════════════════════════════════════════
+   Ajustes — rediseño limpio y angular.
+   Nada de cajas redondeadas ni tarjetas flotantes: hairlines que separan,
+   tipografía que jerarquiza y controles rectangulares. Una hoja técnica,
+   no un juguete. Todo el diseño vive en .settings-view (scoped).
+   ══════════════════════════════════════════════════════════════════════════ */
+
+.settings-view {
+  max-width: 1060px;
+  margin: 0 auto;
+  padding: 34px 36px 90px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+/* El radio global del tema no rige aquí: dentro de Ajustes, todo es recto. */
+.settings-view,
+.settings-view * {
+  border-radius: 0;
+}
+.settings-view :focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: -2px;
+}
+
+/* ── Cabecera: título grande y estado en texto, sin iconos decorativos ──── */
+.settings-top {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line-strong);
+}
+.settings-top-id { display: grid; gap: 2px; }
+.settings-top-icon { display: none; }
+.settings-top-id h1 {
+  margin: 0;
+  font-size: 1.65rem;
+  font-weight: 650;
+  letter-spacing: -.02em;
+}
+.settings-top-id p { margin: 0; color: var(--muted); font-size: .88rem; }
+
+.settings-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.settings-mode-pill::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  background: var(--muted);
+}
+.settings-mode-pill.on {
+  color: var(--mint);
+}
+.settings-mode-pill.on::before { background: var(--mint); }
+
+/* ── Pestañas: texto sobre hairline, indicador inferior de 2px ──────────── */
+.settings-tabs {
+  display: flex;
+  gap: 26px;
+  padding: 0;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  border-radius: 0;
+  scrollbar-width: none;
+}
+.settings-tabs::-webkit-scrollbar { display: none; }
+.settings-tabs button {
+  height: 46px;
+  padding: 0 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: .86rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: inset 0 -2px 0 transparent;
+  transition: color .14s ease, box-shadow .14s ease;
+}
+.settings-tabs button:hover { color: var(--text); }
+.settings-tabs button.active {
+  color: var(--text);
+  background: transparent;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+/* ── Panel: sin caja. El contenido respira sobre el fondo. ───────────────── */
+.settings-panel {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+.settings-panel-head {
+  display: grid;
+  gap: 3px;
+  padding: 24px 0 16px;
+  border-bottom: 0;
+  background: transparent;
+}
+.settings-panel-tile { display: none; }
+.settings-panel-head strong {
+  font-size: 1.22rem;
+  font-weight: 650;
+  letter-spacing: -.01em;
+}
+.settings-panel-head small { color: var(--muted); font-size: .84rem; }
+.settings-panel-body {
+  padding: 6px 0 40px;
+  /* Altura mínima: que una sección corta no colapse la página y una larga no
+     la salte — menos relayout al alternar. */
+  min-height: 60vh;
+}
+/* Seguro para el patrón montado-y-oculto: si algún estilo global diera display
+   a los wrappers, el atributo hidden manda. */
+.settings-panel-body > [hidden] { display: none !important; }
+
+/* Sub-títulos internos más tranquilos. */
+.settings-panel-body .settings-section-heading { padding-top: 10px; }
+.settings-panel-body .settings-section-heading h2 { font-size: 1.08rem; }
+.settings-panel-body .settings-section-heading p { font-size: .86rem; margin-top: 2px; }
+.settings-panel-body .settings-section-heading.theme-inline-heading { margin-top: 28px; }
+.settings-panel-body .update-panel {
+  border: 1px solid var(--line);
+  border-radius: 0;
+  padding: 16px 18px;
+  background: transparent;
+}
+
+/* Campos y errores dentro de Ajustes: rectos. */
+.settings-view .settings-field input,
+.settings-view .settings-field select,
+.settings-view .settings-field textarea,
+.settings-view input:not([type='checkbox']):not([type='radio']),
+.settings-view select,
+.settings-view textarea {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--bg) 45%, transparent);
+}
+.settings-error {
+  border-left: 2px solid var(--coral);
+  padding-left: 10px;
+  border-radius: 0;
+}
+
+/* Variantes de la nota de panel. «settings-error» es para fallos (barra coral);
+   las confirmaciones («guardado», «activado») y los avisos neutros (listas
+   vacías, títulos) usaban esa misma clase roja y se leían como errores. */
+.settings-ok {
+  color: var(--mint);
+  border-left: 2px solid color-mix(in srgb, var(--mint) 55%, transparent);
+  padding-left: 10px;
+  border-radius: 0;
+}
+
+.settings-note {
+  color: var(--muted);
+  border-left: 2px solid var(--line);
+  padding-left: 10px;
+  border-radius: 0;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   Grupos y filas: la fila es el elemento, la hairline el separador.
+   ══════════════════════════════════════════════════════════════════════════ */
+.set-groups { display: grid; gap: 36px; }
+.set-group { display: grid; gap: 0; align-content: start; }
+.set-group > h3 {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+.set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 13px 2px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  transition: background .14s ease;
+}
+.set-row:hover { background: color-mix(in srgb, var(--text) 2.5%, transparent); }
+.set-row:last-of-type { border-bottom: 0; }
+.set-row.off { opacity: .5; }
+.set-row-copy { display: grid; gap: 2px; min-width: 0; }
+.set-row-copy strong { font-size: .86rem; font-weight: 600; }
+.set-row-copy small { color: var(--muted); font-size: .74rem; line-height: 1.5; }
+.set-row-control { flex: none; display: flex; align-items: center; gap: 8px; }
+.set-row-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 2px; }
+
+/* Control segmentado: rectángulos, activo con acento exacto. */
+.set-seg {
+  display: inline-flex;
+  padding: 0;
+  gap: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 0;
+  background: transparent;
+}
+.set-seg button {
+  padding: 6px 12px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: .76rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.set-seg button:last-child { border-right: 0; }
+.set-seg button:hover:not(:disabled) { color: var(--text); background: color-mix(in srgb, var(--text) 4%, transparent); }
+.set-seg button.selected {
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.set-seg button:disabled { opacity: .4; cursor: not-allowed; }
+
+/* Botón llano: rectángulo con hairline, sin adornos. */
+.set-plain-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: .76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.set-plain-button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-bright);
+}
+.set-plain-button:disabled { opacity: .45; cursor: not-allowed; }
+
+.set-note { margin: 4px 2px 0; color: var(--muted); font-size: .74rem; line-height: 1.55; }
+
+/* ── Temas: fichas cuadradas en retícula continua; la seleccionada lleva
+      el marco de acento. Nada de tarjetas sueltas. ───────────────────────── */
+.set-themes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  gap: 0;
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+}
+.set-theme {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 13px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: .78rem;
+  cursor: pointer;
+  text-align: left;
+  transition: background .14s ease;
+}
+.set-theme:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
+.set-theme.selected {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.set-themes .set-theme .theme-swatch { flex: none; width: 22px; height: 22px; border-radius: 0; border: 1px solid var(--line-strong); background: var(--theme-swatch); }
+.set-themes .set-theme.theme-noche .theme-swatch { background: linear-gradient(135deg, #0b0e17, #51d9b5 55%, #ff8f7a); }
+.set-themes .set-theme.theme-calma .theme-swatch { background: linear-gradient(135deg, #262628, #0a84ff 55%, #30d158); }
+.set-themes .set-theme.theme-grafito .theme-swatch { background: linear-gradient(135deg, #2a2a2e, #0e0e10 55%, #5a5a60); }
+.set-themes .set-theme.theme-pizarra .theme-swatch { background: linear-gradient(135deg, #5b8fb8, #0b1218 58%, #1c2b3d); }
+.set-themes .set-theme.theme-marmol .theme-swatch { background: linear-gradient(135deg, #ebe7df, #ffffff 45%, #3d4a3c); }
+.set-themes .set-theme.theme-tinta .theme-swatch { background: linear-gradient(135deg, #0a0a0a 40%, #fafafa 40%); }
+.set-themes .set-theme.theme-studio .theme-swatch { background: linear-gradient(135deg, #212121, #181818 50%, #ffffff); }
+.set-themes .set-theme.theme-studio-sky .theme-swatch { background: linear-gradient(135deg, #339cff, #181818 55%, #212121); }
+
+/* Avanzado: bloque sólido con hairline (sin punteado). */
+.set-advanced { border: 1px solid var(--line); border-radius: 0; }
+.set-advanced > summary { padding: 10px 14px; color: var(--muted); font-size: .76rem; cursor: pointer; list-style: none; }
+.set-advanced > summary::-webkit-details-marker { display: none; }
+.set-advanced > summary::before { content: '+'; display: inline-block; width: 14px; color: var(--accent); }
+.set-advanced[open] > summary::before { content: '−'; }
+.set-advanced > summary:hover { color: var(--text); }
+.set-advanced-body { display: grid; gap: 10px; padding: 2px 14px 14px; }
+
+/* El panel incrustado de Automatizaciones respira igual que el resto. */
+.settings-automations-embed { padding-top: 4px; }
+
+@media (max-width: 900px) {
+  .settings-view { padding: 22px 18px 70px; }
+  .settings-tabs { gap: 18px; }
+  .set-row { flex-direction: column; align-items: stretch; }
+  .set-row-control { justify-content: flex-start; }
+}

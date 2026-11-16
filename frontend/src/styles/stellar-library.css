@@ -1,0 +1,195 @@
+/* Constelación — el tercer modo del contenido de la Biblioteca (junto a Lista
+   y Mapa 2D). Vive DENTRO de la página: ocupa el hueco del contenido y no
+   lleva chrome propio — la cabecera, la barra de vistas y la subbarra son las
+   de la Biblioteca y no se mueven al entrar aquí. El cielo es siempre oscuro
+   (da igual el tema de la app), con auroras que respiran, nieblas de color,
+   polvo de estrellas y controles propios del lienzo. La escena se pinta en
+   WebGL sobre este fondo. */
+
+.stellar-view {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: #e8ecf8;
+  background:
+    radial-gradient(1100px 700px at 18% 12%, rgba(96, 74, 214, .16), transparent 60%),
+    radial-gradient(900px 640px at 84% 78%, rgba(28, 120, 152, .14), transparent 62%),
+    radial-gradient(1400px 900px at 50% 40%, #0b1024 0%, #050814 68%, #030510 100%);
+}
+
+/* Auroras que respiran detrás del cielo WebGL (transform/opacity: compositor). */
+.stellar-view::before,
+.stellar-view::after {
+  content: '';
+  position: absolute;
+  width: 62%;
+  height: 58%;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.stellar-view::before {
+  left: -12%;
+  top: -14%;
+  background: radial-gradient(closest-side, rgba(124, 88, 255, .17), transparent 72%);
+  animation: stellar-aurora-a 56s ease-in-out infinite alternate;
+}
+.stellar-view::after {
+  right: -14%;
+  bottom: -18%;
+  background: radial-gradient(closest-side, rgba(24, 150, 178, .15), transparent 72%);
+  animation: stellar-aurora-b 74s ease-in-out infinite alternate;
+}
+@keyframes stellar-aurora-a {
+  0% { transform: translate(0, 0) scale(1); opacity: .8; }
+  50% { opacity: 1; }
+  100% { transform: translate(9%, 7%) scale(1.16); opacity: .7; }
+}
+@keyframes stellar-aurora-b {
+  0% { transform: translate(0, 0) scale(1.1); opacity: .7; }
+  50% { opacity: 1; }
+  100% { transform: translate(-8%, -6%) scale(.94); opacity: .8; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stellar-view::before,
+  .stellar-view::after { animation: none; }
+}
+
+.stellar-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  cursor: grab;
+  touch-action: none;
+}
+.stellar-canvas:active { cursor: grabbing; }
+
+/* Capa de etiquetas y retículas (2D) sobre la escena; nunca captura el ratón. */
+.stellar-overlay {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+}
+
+/* Leyenda de constelaciones: chips flotantes abajo a la izquierda, sincronizadas
+   con el filtro de tipos de la barra lateral (que en modo inmersivo está plegada). */
+.stellar-legend {
+  position: absolute;
+  left: 13px;
+  bottom: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  z-index: 6;
+}
+.stellar-legend button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  min-width: 118px;
+  justify-content: flex-start;
+  border-radius: 0;
+  border: 1px solid rgba(255, 255, 255, .09);
+  background: rgba(255, 255, 255, .05);
+  color: #dfe5f4;
+  font-size: .8rem;
+  font-weight: 600;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  transition: background .14s, border-color .14s;
+}
+.stellar-legend button:hover { background: rgba(255, 255, 255, .11); border-color: rgba(255, 255, 255, .16); }
+.stellar-legend button i { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; }
+.stellar-legend button b { margin-left: auto; color: rgba(226, 232, 248, .5); font-weight: 700; font-size: .72rem; }
+.stellar-legend button.active { border-color: rgba(170, 150, 255, .6); background: rgba(124, 98, 255, .22); color: #e6ddff; }
+
+/* --- controles de cámara y pista de gestos ---------------------------------- */
+.stellar-controls {
+  position: absolute;
+  right: 13px;
+  bottom: 13px;
+  display: flex;
+  gap: 7px;
+  z-index: 6;
+}
+.stellar-controls button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 11px;
+  border-radius: 0;
+  border: 1px solid rgba(255, 255, 255, .09);
+  background: rgba(255, 255, 255, .05);
+  color: #dfe5f4;
+  font-size: .8rem;
+  font-weight: 600;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  transition: background .14s, border-color .14s;
+}
+.stellar-controls button:hover { background: rgba(255, 255, 255, .11); border-color: rgba(255, 255, 255, .16); }
+.stellar-controls button.active {
+  border-color: rgba(170, 150, 255, .6);
+  background: rgba(124, 98, 255, .22);
+  color: #e6ddff;
+}
+.stellar-controls button.pulse { animation: stellar-pulse .65s ease-out; }
+@keyframes stellar-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(150, 130, 255, .55); }
+  100% { box-shadow: 0 0 0 16px rgba(150, 130, 255, 0); }
+}
+
+.stellar-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 13px;
+  transform: translateX(-50%);
+  padding: 7px 14px;
+  border-radius: 0;
+  border: 1px solid rgba(255, 255, 255, .07);
+  background: rgba(10, 14, 28, .45);
+  backdrop-filter: blur(10px);
+  color: rgba(226, 232, 248, .5);
+  font-size: .72rem;
+  letter-spacing: .02em;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 5;
+}
+@media (max-width: 1280px) {
+  .stellar-hint { display: none; }
+}
+
+/* Aviso cuando el equipo no tiene WebGL disponible. */
+.stellar-webgl-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  text-align: center;
+  color: rgba(226, 232, 248, .65);
+  z-index: 20;
+  background: rgba(3, 6, 14, .55);
+  backdrop-filter: blur(6px);
+}
+.stellar-webgl-fallback svg { color: #b9a6ff; }
+.stellar-webgl-fallback strong { color: #eef1fb; font-size: 1.05rem; }
+.stellar-webgl-fallback p { margin: 0; max-width: 340px; font-size: .84rem; line-height: 1.5; }
+.stellar-webgl-fallback button {
+  margin-top: 8px;
+  padding: 9px 16px;
+  border-radius: 0;
+  border: 1px solid rgba(170, 150, 255, .5);
+  background: rgba(124, 98, 255, .18);
+  color: #e6ddff;
+  font-weight: 650;
+  font-size: .84rem;
+  cursor: pointer;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+.stellar-view .spin { animation: spin .9s linear infinite; }

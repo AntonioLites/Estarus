@@ -1,0 +1,200 @@
+.chat-logs-view {
+  height: 100%;
+  min-height: 0;
+  padding: 14px 16px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.chat-logs-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.chat-logs-search {
+  margin-left: auto;
+  height: 28px;
+  width: min(280px, 40vw);
+  padding: 0 10px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  outline: 0;
+  font-size: .8rem;
+}
+.chat-logs-search:focus { border-color: rgba(140, 114, 255, .45); }
+
+.chat-logs-head h1 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.chat-logs-head small {
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.chat-logs-folder {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: .72rem;
+  white-space: nowrap;
+}
+
+.chat-logs-copy-logs {
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+  font-size: .72rem;
+  color: var(--text-soft);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.chat-logs-copy-logs:hover {
+  color: var(--accent, #4ade80);
+  border-color: color-mix(in srgb, var(--accent, #4ade80) 35%, transparent);
+  background: color-mix(in srgb, var(--accent, #4ade80) 8%, transparent);
+}
+
+.chat-logs-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.chat-logs-sessions {
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--bg) 30%, transparent);
+}
+
+.chat-logs-session-row {
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 9px 10px;
+  border-radius: 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--text);
+}
+
+.chat-logs-session-row:hover {
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--line));
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+
+.chat-logs-session-row.active {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.chat-logs-session-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  align-items: flex-start;
+}
+
+.chat-logs-session-title {
+  font-weight: 780;
+  font-size: .9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 230px;
+}
+
+.chat-logs-session-sub {
+  margin-top: 3px;
+  font-size: .72rem;
+  color: var(--muted);
+  font-weight: 680;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 230px;
+}
+
+.chat-logs-content {
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--bg) 30%, transparent);
+}
+
+.chat-logs-empty {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+/* Reglas del menú de copiar (idénticas a las de new-workspace.css). */
+.selection-ctx-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  cursor: default;
+}
+
+.selection-ctx-menu {
+  position: fixed;
+  z-index: 2001;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  padding: 3px;
+  display: grid;
+  gap: 0;
+  background: color-mix(in srgb, var(--surface-2) 96%, transparent);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(16px);
+}
+
+.selection-ctx-menu > button {
+  width: auto;
+  padding: 5px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+  text-align: left;
+  font-size: .78rem;
+  font-weight: 600;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.selection-ctx-menu > button:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+

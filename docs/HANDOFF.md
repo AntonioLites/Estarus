@@ -1,0 +1,74 @@
+# HANDOFF — Estarus (línea Rust)
+
+Fecha: 16/11/2026 · Versión: **0.2.0** (paridad con la 0.1.173 de la línea Go) · Gates en verde.
+
+## Qué es esto
+
+Port 1:1 de Estarus (Wails v3 + Go) a **Rust (Tauri 2)**, en su propia carpeta. La línea
+Go (`E:\- Repositorios GitHub\Estarus`, 0.1.173) queda como referencia intacta; esta
+carpeta va ganando protagonismo fase a fase hasta volverse la principal.
+
+- Repo del código: `AntonioLites/Estarus` (línea Go, rama `master`).
+- Canal de distribución: `AntonioLites/Estarus-releases` — `Estarus-Setup.exe` + `update-manifest.json` (SHA-256 + firma ed25519, payload `estarus-update-v1|version|installer_url|sha256`, clave `8188cd6c…c80c`).
+- Datos de usuario: `%APPDATA%\Estarus`.
+
+## Estructura
+
+```
+Cargo.toml                 # workspace
+crates/estarus/            # service App + stores + agent  ← internal/estarus
+crates/estarus-rules/      # tipos y reglas                ← internal/estaruscore/rules
+crates/estarus-runtime/    # shim de paridá                ← internal/runtime
+src-tauri/                 # ventana frameless + cristal + bandeja
+frontend/                  # los 142 ficheros TS (idénticos a los de Go) + bridge.ts
+tooling/                   # check-versions + sign-manifest (F10)
+docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
+```
+
+## Reglas del proceso (las mismas que en la línea Go)
+
+1. **Un commit por fase**, con su línea en este HANDOFF: qué se hizo, qué gates pasaron, qué prueba nueva cubre.
+2. **Gates por fase:** `cargo fmt --check && cargo clippy -- -D warnings && cargo test` + `npx tsc --noEmit && npx vitest run`.
+3. **Tests espejo 1:1:** cada `*_test.go` de Go tiene su `#[test]`; `t.TempDir()` → `tempfile`.
+4. **Seis sitios de versión** sincronizados en cada release: `Cargo.toml`, `src-tauri/tauri.conf.json`, `frontend/src/core/version.ts`, `frontend/package.json`, `frontend/package-lock.json`, `docs/`.
+5. **Publicar:** Setup + manifest al canal; verificar HTTP 200 sin token, SHA == hash del Setup, firma válida.
+6. **SendInput** con `windows-sys`: el aviso del runner vale como `log` (misma convención que la sexta batería Go).
+
+## Fases
+
+| Fase | Contenido | Estado |
+|---|---|---|
+| F0 | Esqueleto: workspace, crates, frontend copiado, docs | ✅ (16/11/2026) |
+| F1 | `crates/estarus-rules` ← `internal/estaruscore/rules` (85 ficheros) | ⬜ |
+| F2 | `crates/estarus-runtime` ← `internal/runtime` (2) | ⬜ (semilla con tests) |
+| F3 | Stores (config, sessions, journal, knowledge, projects…) | ⬜ |
+| F4 | Infra + updates (ed25519 con el mismo payload) | ⬜ (semilla con tests) |
+| F5 | Agente (turn, frenos, compact, plan, tools, parallel, salvage, journal) | ⬜ |
+| F6 | Wires (OpenAI/Anthropic, web_search, hub) | ⬜ |
+| F7 | Computer use + SSH (`windows-sys`, ssh_config, Tailscale) | ⬜ |
+| F8 | Service App + bindings (`#[tauri::command]`, `bridge.ts` con `invoke`) | ⬜ |
+| F9 | Ventana/bandeja/cristal multiplataforma (Win/macOS/Linux) | ⬜ (semilla) |
+| F10 | CI + publicación (manifest firmado, seis sitios) | ⬜ |
+| F11 | Validación e2e (build, riel/pestañas 900px, interruptores) | ⬜ |
+| F12 | Cierre: tag `v0.2.0`, historial, nota en el HANDOFF Go | ⬜ |
+
+## Historia de la fase
+
+- **F0 (16/11/2026) — HECHO.** Creada la carpeta `Estarus - Rust` con workspace de
+  cargo (3 crates + `src-tauri`), `frontend/` copiáu idénticu dende la llínea Go, y
+  los trés docs nuevos. Semilla funcional: `crates/estarus` (manifiestu d'updates con
+  firma ed25519 verificada contra la mesma clave pública `8188cd6c…c80c`: 4 tests,
+  incluyíu'l manifest real de la 0.1.172), `crates/estarus-runtime` (shim de
+  paridá con `apply_open_dialog_options` y los sos 4 tests espejo de
+  `runtime_test.go`), `crates/estarus-rules` (esquema), y `src-tauri` (ventana
+  frameless 1480×920, mínimu 1040×720, tresllúcida, bandeja con menú Abrir/Salir,
+  single-instance; iconos dende `Estarus/build/windows/icon.ico` y
+  `Estarus/build/appicon.png`). **Puertas:** `cargo build` Finished,
+  `cargo fmt --check` llimpiu, `cargo clippy -- -D warnings` ensin avisos,
+  `cargo test` **8/8**, `npx tsc --noEmit` llimpiu y `npx vitest run` **396/396**.
+
+## Cómo siguir (próxima sesión)
+
+1. Lleer esti HANDOFF y `docs/INDICE.md`.
+2. Siguir la primer fase ⬜ de la tabla (F1: `internal/estaruscore/rules` → `crates/estarus-rules`).
+3. Gates → commit → línea equí mesmu.

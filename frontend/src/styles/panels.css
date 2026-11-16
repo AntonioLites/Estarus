@@ -1,0 +1,663 @@
+/* Paneles laterales del chat: pestañas (Chats/Archivos/Cambios), explorador,
+   lista de cambios con diff y riel de conexiones del lateral derecho. */
+
+/* --- Pestañas del panel izquierdo (horizontales) --------------------------- */
+.side-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  min-width: 0;
+  padding: 0;
+  border-radius: 0;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+}
+
+.side-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 0;
+  justify-content: center;
+  padding: 8px 10px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: .82rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color .14s, background .14s;
+}
+
+.side-tab:last-child { border-right: 0; }
+
+.side-tab:hover { color: var(--text); background: color-mix(in srgb, var(--text) 3%, transparent); }
+
+.side-tab.active {
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.chats-side-head { align-items: center; }
+
+.chats-side-body.is-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+}
+
+/* --- Explorador de archivos ---------------------------------------------- */
+.ws-files,
+.ws-changes {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+  gap: 8px;
+}
+
+.ws-files-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ws-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition: background .14s, color .14s, border-color .14s;
+}
+
+.ws-icon-btn:hover:not(:disabled) {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  border-color: var(--line);
+}
+
+.ws-icon-btn:disabled { opacity: .4; cursor: not-allowed; }
+
+/* Selector de lugar: una sola lista en vez de nube de pastillas. */
+.ws-where-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.ws-where-ico {
+  position: absolute;
+  left: 8px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.ws-where {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 22px 0 26px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 650;
+  cursor: pointer;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 11px) 12px,
+    calc(100% - 7px) 12px;
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
+  transition: border-color .14s, background-color .14s;
+}
+
+.ws-where:hover { border-color: var(--line-strong); }
+.ws-where:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
+.ws-where option { background: var(--surface); color: var(--text); font-weight: 500; }
+
+/* Ruta y recuento, en una línea discreta. */
+.ws-here {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  padding: 0 2px 6px;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+
+.ws-here-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--muted);
+  font-size: .94rem;
+  overflow-x: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-here-count {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: .88rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-tree {
+  list-style: none;
+  margin: 0;
+  padding: 0 2px 0 0;
+  overflow: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.ws-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-soft);
+  font-family: inherit;
+  font-size: 1.04rem;
+  text-align: left;
+  cursor: pointer;
+  transition: background .12s, color .12s;
+}
+
+.ws-tree-row:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
+
+.ws-tree-row.is-selected {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--text);
+}
+
+.ws-tree-row.is-dir { color: var(--text); font-weight: 600; }
+
+.ws-tree-ico { display: grid; place-items: center; color: var(--muted); flex: 0 0 auto; }
+.ws-tree-row.is-dir .ws-tree-ico { color: var(--accent-bright); }
+
+.ws-tree-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  overflow-x: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-tree-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  font-size: .94rem;
+  color: var(--muted);
+}
+
+.ws-tree-meta em { font-style: normal; }
+
+.ws-files-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.ws-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: .98rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.ws-check input { accent-color: var(--accent); }
+
+.ws-files-actions { display: flex; gap: 5px; }
+
+.ws-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: .98rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .14s, border-color .14s, color .14s;
+}
+
+.ws-mini-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 9%, var(--surface-2)); }
+.ws-mini-btn:disabled { opacity: .5; cursor: not-allowed; }
+
+.ws-mini-btn.primary {
+  color: #fff;
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 66%, #000));
+}
+
+.ws-mini-btn.primary:hover:not(:disabled) { background: linear-gradient(135deg, var(--accent-bright), var(--accent)); }
+.ws-mini-btn.wide { width: 100%; justify-content: center; padding: 8px 12px; }
+
+.ws-files-note {
+  margin: 0;
+  font-size: .98rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.ws-files-note.warn { color: var(--coral); }
+
+.ws-files-note code {
+  font-family: 'Cascadia Code', 'Consolas', monospace;
+  font-size: .94em;
+}
+
+/* --- Panel de cambios ---------------------------------------------------- */
+.ws-changes-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.ws-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--text);
+  font-size: .98rem;
+  font-weight: 650;
+  min-width: 0;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-branch.is-off {
+  color: var(--muted);
+  border-color: var(--line);
+  background: transparent;
+}
+
+.ws-delta {
+  display: inline-flex;
+  gap: 7px;
+  font-size: .98rem;
+  font-weight: 650;
+}
+
+.ws-delta em { font-style: normal; color: var(--mint); }
+.ws-delta i { font-style: normal; color: var(--coral); }
+
+.ws-changes-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.ws-changes-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: .98rem;
+  font-weight: 650;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.ws-changes-tabs button:hover { color: var(--text-soft); }
+
+.ws-changes-tabs button.active {
+  color: var(--text);
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+}
+
+.ws-changes-tabs b {
+  font-weight: 700;
+  color: var(--muted);
+  font-size: .94rem;
+}
+
+.ws-change-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 2px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.ws-change-item {
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.ws-change-item.undone { opacity: .55; }
+
+.ws-change-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-soft);
+  font-family: inherit;
+  font-size: 1.02rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ws-change-head:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+
+.ws-change-status {
+  font-family: 'Cascadia Code', 'Consolas', monospace;
+  font-weight: 700;
+  font-size: .96rem;
+  flex: 0 0 auto;
+  width: 14px;
+  text-align: center;
+}
+
+.ws-change-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text);
+  overflow-x: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-change-kind {
+  flex: 0 0 auto;
+  font-size: .92rem;
+  color: var(--muted);
+}
+
+.ws-change-count {
+  display: inline-flex;
+  gap: 6px;
+  flex: 0 0 auto;
+  font-size: .94rem;
+  font-weight: 650;
+}
+
+.ws-change-count em { font-style: normal; color: var(--mint); }
+.ws-change-count i { font-style: normal; color: var(--coral); }
+
+.ws-change-foot { padding: 0 8px 8px; }
+
+.ws-change-empty {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 12px 8px;
+  color: var(--muted);
+  font-size: 1rem;
+  list-style: none;
+}
+
+/* --- Diff ---------------------------------------------------------------- */
+.ws-diff {
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+  max-height: 320px;
+  overflow: auto;
+  font-family: 'Cascadia Code', 'Consolas', monospace;
+  font-size: .96rem;
+  line-height: 1.5;
+}
+
+.ws-diff-line {
+  display: flex;
+  gap: 6px;
+  padding: 1px 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ws-diff-add { background: color-mix(in srgb, var(--mint) 13%, transparent); color: color-mix(in srgb, var(--mint) 82%, var(--text)); }
+.ws-diff-del { background: color-mix(in srgb, var(--coral) 13%, transparent); color: color-mix(in srgb, var(--coral) 82%, var(--text)); }
+.ws-diff-hunk { color: var(--tool-usage); background: color-mix(in srgb, var(--tool-usage) 8%, transparent); }
+.ws-diff-meta { color: var(--muted); }
+.ws-diff-ctx { color: var(--text-soft); }
+
+.ws-diff-mark { flex: 0 0 10px; text-align: center; opacity: .8; user-select: none; }
+.ws-diff-text { flex: 1 1 auto; min-width: 0; }
+
+.ws-diff-empty { padding: 8px; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); }
+
+@keyframes ws-spin { to { transform: rotate(360deg); } }
+.ws-spin { animation: ws-spin .9s linear infinite; }
+
+/* --- Riel de conexiones, pegado al chat ---------------------------------
+   Hijo de .new-composer (position: relative): queda fuera de su borde
+   izquierdo, centrado en vertical — a mano mientras se escribe con la IA.
+   Los dos botones navegan a su página (Spark / GitHub): una sola superficie
+   de gestión por módulo. */
+.conn-rail {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 12px);
+  transform: translateY(-50%);
+  z-index: 24;
+}
+
+@media (max-width: 940px) {
+  /* Sin hueco libre a la izquierda del chat: el riel se sube encima de la caja,
+     alineado a su borde izquierdo, y sigue a mano. Punto 75: +42px en vez de
+     +8px — la franja inmediata la ocupa la tira de pestañas Chat/Taller
+     (30px + su margen), y a +8px el riel se pintaba encima de ella y del
+     aviso de turno cancelado, amontonados (captura del 11/11). */
+  .conn-rail {
+    right: auto;
+    top: auto;
+    bottom: calc(100% + 42px);
+    left: 0;
+    transform: none;
+  }
+}
+
+.conn-rail-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 12px 28px -18px rgba(0, 0, 0, .5);
+}
+
+.conn-rail-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+  transition: color .14s, background .14s, border-color .14s;
+}
+
+.conn-rail-btn:hover:not(:disabled) {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+.conn-rail-btn:disabled { opacity: .45; cursor: not-allowed; }
+
+.conn-rail .rail-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  box-shadow: none;
+}
+
+.conn-rail .rail-dot.on { box-shadow: 0 0 0 2px color-mix(in srgb, var(--mint) 28%, transparent); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-spin { animation: none; }
+}
+
+/* ── Taller remoto (SSH) en los paneles laterales ─────────────────────────── */
+.ws-remote-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 150px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--mint) 35%, transparent);
+  background: color-mix(in srgb, var(--mint) 10%, transparent);
+  color: var(--mint);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.ws-remote-tag-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-remote-pick { margin-left: auto; }
+
+.ws-remote-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.ws-tree-row.is-static { cursor: default; }
+.ws-tree-row.is-static:hover { background: transparent; }
+
+/* Aviso de máquina conectada en el lateral: conectar SSH debe enseñar la
+   carpeta, aunque el chat aún no trabaje en ella. */
+.ws-remote-banner {
+  margin: 8px 10px 0;
+  padding: 7px 10px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 0;
+  border: 1px solid color-mix(in srgb, var(--mint) 30%, var(--line));
+  background: color-mix(in srgb, var(--mint) 8%, var(--surface));
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.ws-remote-banner:hover {
+  border-color: color-mix(in srgb, var(--mint) 55%, var(--line));
+  background: color-mix(in srgb, var(--mint) 13%, var(--surface));
+}
+
+.ws-remote-banner svg { flex: 0 0 auto; color: var(--mint); }
+
+.ws-remote-banner-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-remote-banner em {
+  flex: 0 0 auto;
+  font-style: normal;
+  font-weight: 650;
+  color: var(--mint);
+}
+
+/* ── Idioma angular del panel lateral: Archivos y Cambios incluidos ────────
+   Cero esquinas redondas dentro del panel; barras de herramientas con
+   hairline inferior y las sub-pestañas de Cambios como segmentado. */
+.chats-side-panel,
+.chats-side-panel * { border-radius: 0; }
+.chats-side-panel .ws-files-bar,
+.chats-side-panel .ws-changes-bar {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.chats-side-panel .ws-where { border-radius: 2px; }
+.chats-side-panel .ws-changes-tabs { gap: 0; border: 1px solid var(--line-strong); }
+.chats-side-panel .ws-changes-tabs button {
+  border-radius: 0;
+  border-right: 1px solid var(--line);
+  padding: 6px 11px;
+  font-size: .8rem;
+  font-weight: 600;
+}
+.chats-side-panel .ws-changes-tabs button:last-child { border-right: 0; }
+.chats-side-panel .ws-changes-tabs button.active {
+  color: var(--text);
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}

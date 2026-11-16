@@ -1,0 +1,239 @@
+/* Ayuda — guía de Estarus a pantalla completa. En ventanas anchas la guía
+   deja de ser una columna estrecha: los pasos se reparten en tarjetas, el
+   mapa se lee en varias columnas y comandos y trucos van uno al lado del
+   otro. Por debajo de ~1240 px todo vuelve a una columna, y se conserva el
+   idioma plano de la app (radios a 0 vía el bloque de styles.css). */
+.help-view {
+  /* Tope ancho y centrado: en pantallas de doble columna la guía ocupa casi
+     todo el espacio útil (rejillas internas auto-ajustables) en lugar de
+     quedar pegada a la izquierda o en una columna estrecha. */
+  max-width: 1720px;
+  margin: 0 auto;
+  padding: 34px 38px 70px;
+}
+
+.help-section {
+  margin-top: 14px;
+  padding: 18px;
+  background: rgba(255,255,255,.018);
+  border: 1px solid var(--line);
+  border-radius: 0;
+}
+
+.help-section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  color: var(--text);
+  font-size: .95rem;
+  font-weight: 750;
+}
+
+/* Los cuatro pasos, en tarjetas que rellenan el ancho (2 filas en ancho
+   medio, 4 columnas en pantalla muy ancha). */
+.help-steps {
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 10px;
+  list-style: none;
+}
+
+.help-steps li {
+  padding: 11px 12px;
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  gap: 11px;
+  align-items: start;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 0;
+}
+
+.help-steps li > b {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  color: var(--accent-bright);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  border-radius: 0;
+  font-size: .8rem;
+  font-weight: 750;
+}
+
+.help-steps li > div {
+  display: grid;
+  gap: 3px;
+  padding-top: 2px;
+}
+
+.help-steps strong {
+  font-size: .86rem;
+}
+
+.help-steps small {
+  color: var(--muted);
+  font-size: .8rem;
+  line-height: 1.55;
+}
+
+.help-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 0;
+}
+
+.help-search input {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  outline: 0;
+  font: inherit;
+  font-size: .84rem;
+}
+
+.help-command-list,
+.help-map-list {
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 7px;
+  list-style: none;
+}
+
+.help-command-list li {
+  padding: 9px 11px;
+  display: grid;
+  grid-template-columns: 128px 1fr;
+  gap: 10px;
+  align-items: start;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 0;
+}
+
+.help-command-list code {
+  color: #c0b8f5;
+  font-size: .8rem;
+  word-break: break-all;
+}
+
+.help-command-list li > div {
+  display: grid;
+  gap: 3px;
+}
+
+.help-command-list li strong {
+  font-size: .85rem;
+}
+
+.help-command-list li small,
+.help-map-list small {
+  color: var(--muted);
+  font-size: .78rem;
+  line-height: 1.45;
+}
+
+/* Mapa «Dónde está cada cosa»: los grupos se reparten en columnas tipo
+   periódico (≈4 en pantalla muy ancha, 1 en estrecha) y cada grupo se
+   mantiene entero. Los rótulos en mayúsculas permiten escanearlo sin leer. */
+.help-map-groups {
+  columns: 320px;
+  column-gap: 16px;
+}
+
+.help-map-group {
+  min-width: 0;
+  break-inside: avoid;
+}
+
+.help-map-group + .help-map-group {
+  margin-top: 12px;
+}
+
+.help-map-group h4 {
+  margin: 0 0 7px;
+  color: var(--accent-bright);
+  font-size: .74rem;
+  font-weight: 750;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.help-map-list li {
+  padding: 9px 11px;
+  display: grid;
+  gap: 3px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 0;
+}
+
+.help-map-list li strong {
+  font-size: .84rem;
+}
+
+.help-note {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: .78rem;
+}
+
+/* Estado neutro (cargando / sin coincidencias) — sin el rojo de error. */
+.help-status {
+  margin: 0;
+  padding: 9px 11px;
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 0;
+  font-size: .78rem;
+}
+
+/* Comandos (columna principal) y trucos (secundaria) comparten fila en
+   pantallas anchas; cada uno conserva su scroll interno si crece. */
+.help-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 14px;
+}
+
+.help-split .help-section {
+  margin-top: 0;
+}
+
+@media (max-width: 1240px) {
+  .help-split { grid-template-columns: 1fr; }
+}
+
+.help-tools-link {
+  margin-top: 12px;
+  padding: 8px 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--accent-bright);
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  border-radius: 0;
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.help-tools-link:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}

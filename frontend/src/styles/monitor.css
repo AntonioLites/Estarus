@@ -1,0 +1,195 @@
+.monitor-view {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  gap: 0;
+}
+
+.monitor-top {
+  flex: 0 0 auto;
+  padding: 10px 16px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.monitor-brand h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: -.3px;
+  line-height: 1.15;
+}
+
+.monitor-brand p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: .82rem;
+}
+
+.monitor-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.monitor-tabs > button {
+  height: 40px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: .92rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.monitor-tabs > button svg {
+  color: var(--muted);
+}
+
+.monitor-tabs > button:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  color: var(--text);
+}
+
+.monitor-tabs > button.active {
+  color: var(--text);
+  border-color: var(--line-strong);
+  background: color-mix(in srgb, var(--mint) 12%, var(--surface));
+}
+
+.monitor-tabs > button.active svg {
+  color: var(--mint);
+}
+
+.monitor-strip {
+  flex: 0 0 auto;
+  margin: 0 14px 10px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+}
+
+.monitor-strip-id {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.monitor-strip-id strong {
+  display: block;
+  font-size: 1.05rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: min(480px, 55vw);
+}
+
+.monitor-strip-id small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: .8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: min(560px, 70vw);
+}
+
+.monitor-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: #6b7280;
+}
+
+.monitor-dot.on {
+  background: var(--mint);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--mint) 55%, transparent);
+}
+
+.monitor-strip-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.monitor-strip-kpis > div {
+  min-width: 78px;
+  padding: 8px 12px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--surface-2) 88%, transparent);
+  border: 1px solid var(--line);
+}
+
+.monitor-strip-kpis small {
+  display: block;
+  color: var(--muted);
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.monitor-strip-kpis strong {
+  display: block;
+  margin-top: 3px;
+  font-size: 1.12rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.monitor-strip-kpis em {
+  font-style: normal;
+  color: var(--muted);
+  font-size: .78rem;
+  font-weight: 600;
+}
+
+.monitor-view > .lab-view {
+  flex: 1;
+  min-height: 0;
+}
+
+.monitor-panel {
+  flex: 1;
+  min-height: 0;
+  display: none;
+  flex-direction: column;
+}
+
+.monitor-panel.is-active {
+  display: flex;
+}
+
+.monitor-panel > .lab-view {
+  flex: 1;
+  min-height: 0;
+}
+
+@media (max-width: 900px) {
+  .monitor-strip-kpis > div {
+    min-width: 68px;
+    padding: 7px 9px;
+  }
+}
