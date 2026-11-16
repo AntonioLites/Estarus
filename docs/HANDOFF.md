@@ -39,7 +39,7 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 | Fase | Contenido | Estado |
 |---|---|---|
 | F0 | Esqueleto: workspace, crates, frontend copiado, docs | ✅ (16/11/2026) |
-| F1 | `crates/estarus-rules` ← `internal/estaruscore/rules` (85 ficheros) | ⬜ |
+| F1 | `crates/estarus-rules` ← `internal/estaruscore/rules` (85 ficheros) | ✅ (16/11/2026) |
 | F2 | `crates/estarus-runtime` ← `internal/runtime` (2) | ⬜ (semilla con tests) |
 | F3 | Stores (config, sessions, journal, knowledge, projects…) | ⬜ |
 | F4 | Infra + updates (ed25519 con el mismo payload) | ⬜ (semilla con tests) |
@@ -66,6 +66,23 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
   `Estarus/build/appicon.png`). **Puertas:** `cargo build` Finished,
   `cargo fmt --check` llimpiu, `cargo clippy -- -D warnings` ensin avisos,
   `cargo test` **8/8**, `npx tsc --noEmit` llimpiu y `npx vitest run` **396/396**.
+
+- **F1 (16/11/2026) — HECHO.** Port 1:1 de `internal/estaruscore/rules` completo:
+  los 24 módulos de `crates/estarus-rules/src` (anchors, chat_result, chat_spacing,
+  done, fs_helpers, goal, loop_helpers, misc, natives, partial, plan, read_digest,
+  reviewer, runtime_helpers, salvage, sparkcontrol_diag, stream_args, task_spec,
+  tool_parse, turn_intent, types, types_chat, workspace, write_guard) espejan sus
+  homónimos Go función a función, con las 9 regex de `tool_parse.go` verbatim, los
+  umbrales exactos de `write_guard.go`, el byte-scanner de `ExtractBalancedJSON` y
+  los escáneres JS de `goal.go`. **Los 61 `*_test.go` espejados** como `#[test]`
+  dentro de cada módulo (≈300 funciones de test; 315 en verde, 1 `#[ignore]` por
+  aislamiento de `%USERPROFILE%`). Tres bugs de paridad cazados y arreglados por los
+  propios tests: `serde(default)` en el veredicto del reviewer, índices byte/char en
+  `split_thinking_from_answer`, y `parent_of`/`is_abs_path`/`StringArg` según
+  `filepath.Dir`/`filepath.IsAbs`/`Sprintf` de Go; además, todas las cadenas cara al
+  usuario restauradas al español del Go (nudges, hints, resúmenes). **Puertas:**
+  `cargo fmt --check` limpio, `cargo clippy -- -D warnings` sin avisos, `cargo test`
+  **322/322** (4+314+4), `npx tsc --noEmit` limpio y `npx vitest run` **396/396**.
 
 ## Cómo siguir (próxima sesión)
 
