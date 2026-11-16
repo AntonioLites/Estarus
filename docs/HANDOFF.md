@@ -40,7 +40,7 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 |---|---|---|
 | F0 | Esqueleto: workspace, crates, frontend copiado, docs | ✅ (16/11/2026) |
 | F1 | `crates/estarus-rules` ← `internal/estaruscore/rules` (85 ficheros) | ✅ (16/11/2026) |
-| F2 | `crates/estarus-runtime` ← `internal/runtime` (2) | ⬜ (semilla con tests) |
+| F2 | `crates/estarus-runtime` ← `internal/runtime` (2) | ✅ (16/11/2026) |
 | F3 | Stores (config, sessions, journal, knowledge, projects…) | ⬜ |
 | F4 | Infra + updates (ed25519 con el mismo payload) | ⬜ (semilla con tests) |
 | F5 | Agente (turn, frenos, compact, plan, tools, parallel, salvage, journal) | ⬜ |
@@ -83,6 +83,19 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
   usuario restauradas al español del Go (nudges, hints, resúmenes). **Puertas:**
   `cargo fmt --check` limpio, `cargo clippy -- -D warnings` sin avisos, `cargo test`
   **322/322** (4+314+4), `npx tsc --noEmit` limpio y `npx vitest run` **396/396**.
+
+- **F2 (16/11/2026) — HECHO.** `crates/estarus-runtime` completo como shim de
+  paridá de `internal/runtime/runtime.go`: los tres tipos de opciones de v2
+  (`OpenDialogOptions`, `SaveDialogOptions`, `FileFilter`), `apply_open_dialog_options`
+  y `apply_save_dialog_options` (copia de campos preenchidos + corte de filtros
+  vacíos), el flag `wails_active`/`mark_active` y los cuatro no-op del shim
+  (`events_emit`, `browser_open_url`, `window_show`, `quit`) más los cuatro
+  envoltorios de diálogo (`open_file_dialog`, `open_directory_dialog` con su
+  `CanChooseDirectories`, `open_multiple_files_dialog`, `save_file_dialog`); el
+  puente real con el `AppHandle` de Tauri queda para F8/F9 por diseño y está
+  documentado en cada función. Los 3 `*_test.go` espejados (5 tests Rust, con lock
+  propio para el flag global). **Puertas:** fmt/clippy limpios, `cargo test`
+  **316/316** totales, frontend sin cambios (396/396 de F1).
 
 ## Cómo siguir (próxima sesión)
 
