@@ -175,6 +175,52 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
   avisos, `cargo test` del workspace en verde (**458** = 139 + 314 + 5),
   `npx tsc --noEmit` llimpiu y `npx vitest run` **396/396**.
 
+
+- **F5 (17/11/2026) — EN CURSO (parciales 1/3 y 2/3 commiteados).** El agente es
+  la fase mayor: 42 ficheros `agent*.go` (≈15.600 lln. + ~13.000 de tests). El
+  paquete Go es único (`package estarus`); aquí `crates/estarus/src/agent/`. Los
+  métodos con estado de `App` quedan como funciones libres; el `context.Context`
+  de Go se sustituyó por el struct explícito `TurnContext` (identidad, spec,
+  modelo, raíz sembrada). **Portado ya (35 tests de agente en verde):**
+  `tool_contract`, `wire`, `edit_anchor`, `edit_fuzzy`, `messages_normalize`,
+  `policy` (AgentPolicyStore standalone; R19/R35 intactos), `profiles`,
+  `tool_steps` (needs_web_tool), `web_search` (partes puras), `compact` +
+  `compact_semantic` (umbrales LocalStudio/Pi, colapso anti-huérfanos),
+  `model_limits` (estimadores de wires/model_limits.go), `turn_context`
+  (`TurnContext` + `emit_turn_event` sobre el shim runtime) y `turn_state`
+  (rompe-firmas, rachas A2, shell budget). El `agent/turn_journal.rs` se descartó
+  como duplicado: el store de F3 ya porta todo el journal. **Puertas de los
+  parciales:** clippy -D warnings limpio, agente 35/35.
+- **Guion F5 restante (siguiente sesión, en este orden):**
+  1. `agent_parallel.go` → `parallel.rs` (tabla toolCallParallelSafe ya es
+     portable; batchCanRunParallel y executeToolCallBatch necesitan native_tools).
+  2. `agent_approval.go` → `approval.rs` (gate de aprobación; toolNeedsUserConfirm
+     + awaitToolApproval; los tests de permissions_test.go que dependen de App).
+  3. `agent_native_tools.go` (1.607 lln., el mayor) → `native_tools.rs`: los
+     constantes ya están en rules (zcompat_aliases); textReplacement ya existe
+     en agent/mod.rs como TextReplacement.
+  4. `agent_tools_kit.go` (850) y `agent_tools.go` (158) → `tools_kit.rs`/`tools.rs`.
+  5. `agent_exec_tools.go` (276), `agent_fs_actions.go` (252), `agent_git.go`
+     (263), `agent_grep_find.go` (346), `agent_open_path.go` (164),
+     `agent_undo.go` (557), `agent_partial_write.go` (632) — con sus tests.
+  6. `agent_mcp.go` (498), `agent_harness.go` (455), `agent_search_budget.go`
+     (465), `agent_web_search.go` (red, con httpGetLimited → F6 o fetch propio),
+     `agent_ptc.go` (232), `agent_plugin_tools.go` (148), `agent_prompt.go` (89),
+     `agent_bridge_tools.go` (360).
+  7. `agent_turn_journal.go` — NO duplicar: el store de F3 lo cubre entero.
+  8. `agent_plan.go` (528), `agent_turn_context.go` ya portado, `agent_finalize.go`
+     (107), `agent_salvage_app.go` (60), `agent_reviewer_app.go` (65),
+     `agent_compact_semantic.go` (funciones App → con el lazo).
+  9. `agent_core_turn.go` (767) + `agent_core_turn_runner.go` (765) — el lazo;
+     sus tests son los grandes (agent_core_test.go, e2e…). Dependen del
+     provider (F6) para las llamadas Complete/CompleteTools: se portan con el
+     trait `agentProviderAdapter` como seam testeable.
+  10. Gates completos (workspace + tsc + vitest) → commit F5 → línea del HANDOFF.
+  Notas de port ya tomadas: `truncate_head_chars` vive en `agent/mod.rs` (Go lo
+  tiene en agent_compact.go); `path_rel` de permission_rules ahora es `pub`; los
+  literales `git_clone`/`git_pull`/`git_push`/`run_code`/`shell_powershell`/
+  `shell_cmd` van como consts en `agent/mod.rs`.
+
 ## Cómo siguir (próxima sesión)
 
 1. Lleer esti HANDOFF y `docs/INDICE.md`.
