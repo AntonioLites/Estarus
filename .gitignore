@@ -2,3 +2,8 @@
 /frontend/node_modules
 /frontend/dist
 *.tsbuildinfo
+
+# logs de sesiones temporales
+tt.log
+tt2.log
+test_live.log

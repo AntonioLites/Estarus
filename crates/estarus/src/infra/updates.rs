@@ -792,7 +792,6 @@ mod tests {
     #[test]
     fn test_p13_fetch_manifest_rejects_unsigned() {
         // Base de prueba con clave real del canal pa la firma.
-        let dir = temp_dir("upd_p13");
         let manifest_json = r#"{"version":"0.1.43","installer_url":"https://canal.example/Estarus-Setup.exe","sha256":"efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"}"#;
         let (port, join) = spawn_test_server(
             1,

@@ -260,7 +260,7 @@ pub fn path_inside_root(path: &str, root: &str) -> bool {
 /// Paridá del `filepath.Rel` que necesita `pathInsideRoot`: rel de `target`
 /// sobre `base` por componentes. None equivale al error de Go (sin prefijo
 /// común suficiente, p.ej. unidades distintas) → «fuera».
-fn path_rel(base: &str, target: &str) -> Option<String> {
+pub fn path_rel(base: &str, target: &str) -> Option<String> {
     let norm = |s: &str| -> Vec<String> {
         s.replace('\\', "/")
             .split('/')

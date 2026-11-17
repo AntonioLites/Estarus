@@ -5,6 +5,7 @@
 
 pub const APP_VERSION: &str = "0.2.0";
 
+pub mod agent;
 pub mod infra;
 pub mod stores;
 
