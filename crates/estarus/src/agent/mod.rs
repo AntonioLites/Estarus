@@ -16,6 +16,7 @@ pub mod messages_normalize;
 pub mod model_limits;
 pub mod native_tools;
 pub mod parallel;
+pub mod partial_write;
 pub mod plugin_tools;
 pub mod policy;
 pub mod profiles;
