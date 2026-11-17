@@ -26,6 +26,7 @@ pub mod profiles;
 pub mod tool_contract;
 pub mod tool_steps;
 pub mod tools;
+pub mod tools_kit;
 pub mod turn_context;
 pub mod turn_state;
 pub mod undo;
