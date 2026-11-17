@@ -11,6 +11,7 @@ pub mod compact;
 pub mod compact_semantic;
 pub mod edit_anchor;
 pub mod edit_fuzzy;
+pub mod finalize;
 pub mod fs_actions;
 pub mod git;
 pub mod grep_find;

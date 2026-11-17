@@ -119,6 +119,9 @@ impl StoredPlanProposal {
         serde_json::from_value(serde_json::to_value(plan).unwrap_or_default()).unwrap_or_default()
     }
 
+    /// El reverso: del JSON persistido al PlanProposal (lo usará el
+    /// orquestador para re-ejecutar planes aprobados tras reinicio, F8).
+    #[allow(dead_code)]
     fn to_proposal(&self) -> PlanProposal {
         serde_json::from_value(serde_json::to_value(self).unwrap_or_default()).unwrap_or_default()
     }
