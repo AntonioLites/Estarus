@@ -191,8 +191,8 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
   (rompe-firmas, rachas A2, shell budget). El `agent/turn_journal.rs` se descartó
   como duplicado: el store de F3 ya porta todo el journal. **Puertas de los
   parciales:** clippy -D warnings limpio, agente 35/35.
-- **Guion F5 restante (estado 17/11 tarde, tras 7 parciales commiteados —
-  79 tests de agente en verde, clippy -D warnings limpio):**
+- **Guion F5 restante (estado 17/11 noche, tras 9 parciales commiteados —
+  91 tests de agente en verde, clippy -D warnings limpio):**
   *Portado ya (además del lote de la mañana):* `parallel` (tabla de
   concurrencia + lote con hilos prestados), `approval` (gate por sesión R37,
   grants R75, auto-deny 10 min, toolNeedsUserConfirm), `plugin_tools` (registro
@@ -202,31 +202,35 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
   (rescates por marcador CONTINUE, audio-0172, followup INCOMPLETO),
   `fs_actions` (mkdir/rename reales, delete con papelera inyectable),
   `open_path` (enrutado + extracción de objetivo del shell), `git`
-  (status/diff/commit/clone/pull/push reales con GIT_ASKPASS).
+  (status/diff/commit/clone/pull/push reales con GIT_ASKPASS), `undo` (lote por
+  sesión R39, anillo 200 con R23, restauración con papelera inyectable) y
+  `tools` (registro del lazo: módulos de producto, merge de listas, bloques
+  Skills y control del ordenador).
+  *Ojo con dos deadlocks de mutex no-reentrante cazados en el port (el Go reusa
+  el lock del caller en las variantes *Locked): cowork backfill (F4) y
+  `AgentUndoStore::snapshot_before_tool` → `live_or_last_turn_for` (F5).
   *Mejoras de diseño ya aplicadas:* `TurnContext.cancelled` es el análogo de
   `ctx.Err()`; `apply_hide_window` en native_tools (la SysProcAttr de Go);
   `AgentPolicyStore::at_path` para tests; los callbacks del gate son
   `ApprovalHooks` (hooks + rulesets los conecta el orquestador).
   **Pendiente, en este orden:**
-  1. `agent_undo.go` (557) → `undo.rs`: lote de undo por sesión (R39) con
-     snapshots; los métodos de App (snapshotBeforeTool) van como callback del
-     orquestador. Sus tests (agent_undo_test.go si lo hay / de aceptación).
-  2. `agent_tools_kit.go` (850) → `tools_kit.rs` + `agent_tools.go` (158):
-     los esquemas OpenAI de las herramientas (kitToolDefs/openaiToolsForSession),
-     knownAgentTools/agentToolOrder como registro estático del módulo.
-  3. `agent_mcp.go` (498) → `mcp.rs` (hub MCP; el client real es F6).
-  4. `agent_harness.go` (455), `agent_ptc.go` (232), `agent_bridge_tools.go`
-     (360), `agent_search_budget.go` (465), `agent_web_search.go` (red → F6),
-     `agent_prompt.go` (89), `agent_plugin_tools.go` (resto: esquema+despacho).
-  5. `agent_plan.go` (528), `agent_finalize.go` (107), `agent_salvage_app.go`
+  1. `agent_tools_kit.go` (850) → `tools_kit.rs`: los esquemas OpenAI de las
+     herramientas (`openaiFunctionTool`, `kitToolDefs`, `openaiToolsForSession`
+     con sus filtros; los constantes nativas ya viven en rules + agent/mod.rs).
+  2. `agent_mcp.go` (498) → `mcp.rs` (hub MCP; el client real es F6).
+  3. `agent_harness.go` (455), `agent_search_budget.go` (465),
+     `agent_web_search.go` (red → F6 con httpGetLimited), `agent_ptc.go` (232),
+     `agent_plugin_tools.go` (resto: esquema + despacho), `agent_prompt.go` (89),
+     `agent_bridge_tools.go` (360).
+  4. `agent_plan.go` (528), `agent_finalize.go` (107), `agent_salvage_app.go`
      (60), `agent_reviewer_app.go` (65), `agent_compact_semantic.go`
-     (funciones App).
-  6. `agent_exec_tools.go` (276) → con F7 (shell real windows-sys; el
+     (funciones App → con el lazo).
+  5. `agent_exec_tools.go` (276) → con F7 (shell real windows-sys; el
      sandbox_windows.go va con F7/F8).
-  7. `agent_core_turn.go` (767) + `agent_core_turn_runner.go` (765): el lazo,
+  6. `agent_core_turn.go` (767) + `agent_core_turn_runner.go` (765): el lazo,
      con el trait `agentProviderAdapter` como seam; sus tests grandes
      (agent_core_test.go, agent_brakes_*, e2e…).
-  8. Gates completos (workspace + tsc + vitest) → commit F5 cerrado → línea.
+  7. Gates completos (workspace + tsc + vitest) → commit F5 cerrado → línea.
   Notas de port ya tomadas: `truncate_head_chars` vive en `agent/mod.rs` (Go lo
   tiene en agent_compact.go); `path_rel` de permission_rules ahora es `pub`; los
   literales `git_clone`/`git_pull`/`git_push`/`run_code`/`shell_powershell`/
