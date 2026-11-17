@@ -14,6 +14,7 @@ pub mod edit_fuzzy;
 pub mod fs_actions;
 pub mod git;
 pub mod grep_find;
+pub mod mcp;
 pub mod messages_normalize;
 pub mod model_limits;
 pub mod native_tools;
