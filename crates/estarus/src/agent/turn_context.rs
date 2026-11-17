@@ -43,6 +43,8 @@ pub struct TurnContext {
     /// La raíz del turno sembrada (R35): el preview del stream viaja sin App
     /// y sin ella recae en la pista global.
     pub turn_root: Option<String>,
+    /// El análogo de `ctx.Err()` de Go: la bandera de cancelación del turno.
+    pub cancelled: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 impl TurnContext {
@@ -77,6 +79,14 @@ impl TurnContext {
     /// `turnRootFromContext`.
     pub fn turn_root(&self) -> Option<String> {
         self.turn_root.clone().filter(|r| !r.is_empty())
+    }
+
+    /// ¿El turno quedó cancelado (el `ctx.Err() != nil` de Go)?
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled
+            .as_ref()
+            .map(|f| f.load(std::sync::atomic::Ordering::SeqCst))
+            .unwrap_or(false)
     }
 }
 

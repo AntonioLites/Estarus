@@ -11,6 +11,7 @@ pub mod compact;
 pub mod compact_semantic;
 pub mod edit_anchor;
 pub mod edit_fuzzy;
+pub mod grep_find;
 pub mod messages_normalize;
 pub mod model_limits;
 pub mod native_tools;
