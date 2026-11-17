@@ -191,31 +191,42 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
   (rompe-firmas, rachas A2, shell budget). El `agent/turn_journal.rs` se descartó
   como duplicado: el store de F3 ya porta todo el journal. **Puertas de los
   parciales:** clippy -D warnings limpio, agente 35/35.
-- **Guion F5 restante (siguiente sesión, en este orden):**
-  1. `agent_parallel.go` → `parallel.rs` (tabla toolCallParallelSafe ya es
-     portable; batchCanRunParallel y executeToolCallBatch necesitan native_tools).
-  2. `agent_approval.go` → `approval.rs` (gate de aprobación; toolNeedsUserConfirm
-     + awaitToolApproval; los tests de permissions_test.go que dependen de App).
-  3. `agent_native_tools.go` (1.607 lln., el mayor) → `native_tools.rs`: los
-     constantes ya están en rules (zcompat_aliases); textReplacement ya existe
-     en agent/mod.rs como TextReplacement.
-  4. `agent_tools_kit.go` (850) y `agent_tools.go` (158) → `tools_kit.rs`/`tools.rs`.
-  5. `agent_exec_tools.go` (276), `agent_fs_actions.go` (252), `agent_git.go`
-     (263), `agent_grep_find.go` (346), `agent_open_path.go` (164),
-     `agent_undo.go` (557), `agent_partial_write.go` (632) — con sus tests.
-  6. `agent_mcp.go` (498), `agent_harness.go` (455), `agent_search_budget.go`
-     (465), `agent_web_search.go` (red, con httpGetLimited → F6 o fetch propio),
-     `agent_ptc.go` (232), `agent_plugin_tools.go` (148), `agent_prompt.go` (89),
-     `agent_bridge_tools.go` (360).
-  7. `agent_turn_journal.go` — NO duplicar: el store de F3 lo cubre entero.
-  8. `agent_plan.go` (528), `agent_turn_context.go` ya portado, `agent_finalize.go`
-     (107), `agent_salvage_app.go` (60), `agent_reviewer_app.go` (65),
-     `agent_compact_semantic.go` (funciones App → con el lazo).
-  9. `agent_core_turn.go` (767) + `agent_core_turn_runner.go` (765) — el lazo;
-     sus tests son los grandes (agent_core_test.go, e2e…). Dependen del
-     provider (F6) para las llamadas Complete/CompleteTools: se portan con el
-     trait `agentProviderAdapter` como seam testeable.
-  10. Gates completos (workspace + tsc + vitest) → commit F5 → línea del HANDOFF.
+- **Guion F5 restante (estado 17/11 tarde, tras 7 parciales commiteados —
+  79 tests de agente en verde, clippy -D warnings limpio):**
+  *Portado ya (además del lote de la mañana):* `parallel` (tabla de
+  concurrencia + lote con hilos prestados), `approval` (gate por sesión R37,
+  grants R75, auto-deny 10 min, toolNeedsUserConfirm), `plugin_tools` (registro
+  de flags), `native_tools` parte pura (parsers de parche SEARCH/REPLACE y
+  diffs, clips de lectura que resumen, args tolerantes, diffs UI),
+  `grep_find` (walk con skip dirs, globs **, límites 40-100), `partial_write`
+  (rescates por marcador CONTINUE, audio-0172, followup INCOMPLETO),
+  `fs_actions` (mkdir/rename reales, delete con papelera inyectable),
+  `open_path` (enrutado + extracción de objetivo del shell), `git`
+  (status/diff/commit/clone/pull/push reales con GIT_ASKPASS).
+  *Mejoras de diseño ya aplicadas:* `TurnContext.cancelled` es el análogo de
+  `ctx.Err()`; `apply_hide_window` en native_tools (la SysProcAttr de Go);
+  `AgentPolicyStore::at_path` para tests; los callbacks del gate son
+  `ApprovalHooks` (hooks + rulesets los conecta el orquestador).
+  **Pendiente, en este orden:**
+  1. `agent_undo.go` (557) → `undo.rs`: lote de undo por sesión (R39) con
+     snapshots; los métodos de App (snapshotBeforeTool) van como callback del
+     orquestador. Sus tests (agent_undo_test.go si lo hay / de aceptación).
+  2. `agent_tools_kit.go` (850) → `tools_kit.rs` + `agent_tools.go` (158):
+     los esquemas OpenAI de las herramientas (kitToolDefs/openaiToolsForSession),
+     knownAgentTools/agentToolOrder como registro estático del módulo.
+  3. `agent_mcp.go` (498) → `mcp.rs` (hub MCP; el client real es F6).
+  4. `agent_harness.go` (455), `agent_ptc.go` (232), `agent_bridge_tools.go`
+     (360), `agent_search_budget.go` (465), `agent_web_search.go` (red → F6),
+     `agent_prompt.go` (89), `agent_plugin_tools.go` (resto: esquema+despacho).
+  5. `agent_plan.go` (528), `agent_finalize.go` (107), `agent_salvage_app.go`
+     (60), `agent_reviewer_app.go` (65), `agent_compact_semantic.go`
+     (funciones App).
+  6. `agent_exec_tools.go` (276) → con F7 (shell real windows-sys; el
+     sandbox_windows.go va con F7/F8).
+  7. `agent_core_turn.go` (767) + `agent_core_turn_runner.go` (765): el lazo,
+     con el trait `agentProviderAdapter` como seam; sus tests grandes
+     (agent_core_test.go, agent_brakes_*, e2e…).
+  8. Gates completos (workspace + tsc + vitest) → commit F5 cerrado → línea.
   Notas de port ya tomadas: `truncate_head_chars` vive en `agent/mod.rs` (Go lo
   tiene en agent_compact.go); `path_rel` de permission_rules ahora es `pub`; los
   literales `git_clone`/`git_pull`/`git_push`/`run_code`/`shell_powershell`/
