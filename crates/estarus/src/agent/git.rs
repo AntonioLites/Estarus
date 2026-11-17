@@ -244,12 +244,12 @@ pub fn execute_git_tool(
             Err(e) => tool_fail(name, &e),
         },
         NATIVE_TOOL_GIT_DIFF => {
-            let args_git: Vec<&str> = if crate::agent::native_tools::bool_arg(args, &["staged", "cached"])
-            {
-                vec!["diff", "--cached"]
-            } else {
-                vec!["diff"]
-            };
+            let args_git: Vec<&str> =
+                if crate::agent::native_tools::bool_arg(args, &["staged", "cached"]) {
+                    vec!["diff", "--cached"]
+                } else {
+                    vec!["diff"]
+                };
             match run_git(&dir, &args_git) {
                 Ok(out) => AgentToolStep {
                     name: name.to_string(),

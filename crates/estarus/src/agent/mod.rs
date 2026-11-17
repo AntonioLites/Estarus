@@ -27,6 +27,7 @@ pub mod tool_contract;
 pub mod tool_steps;
 pub mod turn_context;
 pub mod turn_state;
+pub mod undo;
 pub mod web_search;
 pub mod wire;
 
