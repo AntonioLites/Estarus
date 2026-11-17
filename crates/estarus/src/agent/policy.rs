@@ -84,6 +84,15 @@ impl AgentPolicyStore {
         }
     }
 
+    /// Almacén en una ruta concreta, sin leer el fichero persistido (tests y
+    /// llamadas sin disco).
+    pub fn at_path(path: impl Into<PathBuf>) -> Self {
+        Self {
+            path: path.into(),
+            inner: RwLock::new(Inner::default()),
+        }
+    }
+
     /// `beginAgentTurnFor` — la parte del almacén: registra la política por
     /// sesión y (si procede por R19) el espejo global. El undo lote y las
     /// concesiones «permitir para este turno» las conecta el orquestador.

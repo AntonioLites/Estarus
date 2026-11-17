@@ -6,12 +6,15 @@
 //! funciones libres con parámetros explícitos. La paridad de comportamiento
 //! la fijan los tests espejo de cada `*_test.go`.
 
+pub mod approval;
 pub mod compact;
 pub mod compact_semantic;
 pub mod edit_anchor;
 pub mod edit_fuzzy;
 pub mod messages_normalize;
 pub mod model_limits;
+pub mod parallel;
+pub mod plugin_tools;
 pub mod policy;
 pub mod profiles;
 pub mod tool_contract;
@@ -46,6 +49,13 @@ pub const NATIVE_TOOL_GIT_PUSH: &str = "git_push";
 pub const NATIVE_TOOL_RUN_CODE: &str = "run_code";
 pub const TOOL_SHELL_POWERSHELL: &str = "shell_powershell";
 pub const TOOL_SHELL_CMD: &str = "shell_cmd";
+// Las tres de UIA (computer_use_uia.go) y run_code (agent_ptc.go) van aquí
+// también, porque rules no las lleva como constantes.
+pub const NATIVE_TOOL_PRESS_ELEMENT: &str = "press_element";
+pub const NATIVE_TOOL_SET_ELEMENT_VALUE: &str = "set_element_value";
+pub const NATIVE_TOOL_SCROLL_ELEMENT: &str = "scroll_element";
+
+pub use turn_context::TurnContext;
 
 /// `normalizeCoworkMode` (agent.go).
 pub fn normalize_cowork_mode(mode: &str) -> String {
