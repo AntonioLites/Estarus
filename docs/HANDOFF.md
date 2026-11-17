@@ -191,8 +191,8 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
   (rompe-firmas, rachas A2, shell budget). El `agent/turn_journal.rs` se descartó
   como duplicado: el store de F3 ya porta todo el journal. **Puertas de los
   parciales:** clippy -D warnings limpio, agente 35/35.
-- **Guion F5 restante (estado 17/11 noche, tras 9 parciales commiteados —
-  91 tests de agente en verde, clippy -D warnings limpio):**
+- **Guion F5 restante (estado 17/11 cierre, tras 12 parciales commiteados —
+  117 tests de agente en verde, clippy -D warnings limpio):**
   *Portado ya (además del lote de la mañana):* `parallel` (tabla de
   concurrencia + lote con hilos prestados), `approval` (gate por sesión R37,
   grants R75, auto-deny 10 min, toolNeedsUserConfirm), `plugin_tools` (registro
@@ -205,7 +205,13 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
   (status/diff/commit/clone/pull/push reales con GIT_ASKPASS), `undo` (lote por
   sesión R39, anillo 200 con R23, restauración con papelera inyectable) y
   `tools` (registro del lazo: módulos de producto, merge de listas, bloques
-  Skills y control del ordenador).
+  Skills y control del ordenador), `tools_kit` (esquemas OpenAI de toda la
+  superficie con ToolKitOptions + filtro remoto nota 13), `mcp` (hub MCP stdio
+  JSON-RPC 2.0 sin SDK), `search_budget` (frenos Hermes, cuota web por turno
+  medusa-abisal, canonicalSearchKey), `prompt` (identidad/taller embebidos con
+  include_str!), `plan` (gate por sesión con R62, persistencia con UnixMilli
+  vía el helper with_session_mut nuevo del CoworkStore) y `finalize` (cierre
+  del artículo con marcador, obra en vuelo respetada).
   *Ojo con dos deadlocks de mutex no-reentrante cazados en el port (el Go reusa
   el lock del caller en las variantes *Locked): cowork backfill (F4) y
   `AgentUndoStore::snapshot_before_tool` → `live_or_last_turn_for` (F5).
@@ -213,24 +219,22 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
   `ctx.Err()`; `apply_hide_window` en native_tools (la SysProcAttr de Go);
   `AgentPolicyStore::at_path` para tests; los callbacks del gate son
   `ApprovalHooks` (hooks + rulesets los conecta el orquestador).
-  **Pendiente, en este orden:**
-  1. `agent_tools_kit.go` (850) → `tools_kit.rs`: los esquemas OpenAI de las
-     herramientas (`openaiFunctionTool`, `kitToolDefs`, `openaiToolsForSession`
-     con sus filtros; los constantes nativas ya viven en rules + agent/mod.rs).
-  2. `agent_mcp.go` (498) → `mcp.rs` (hub MCP; el client real es F6).
-  3. `agent_harness.go` (455), `agent_search_budget.go` (465),
-     `agent_web_search.go` (red → F6 con httpGetLimited), `agent_ptc.go` (232),
-     `agent_plugin_tools.go` (resto: esquema + despacho), `agent_prompt.go` (89),
-     `agent_bridge_tools.go` (360).
-  4. `agent_plan.go` (528), `agent_finalize.go` (107), `agent_salvage_app.go`
-     (60), `agent_reviewer_app.go` (65), `agent_compact_semantic.go`
-     (funciones App → con el lazo).
-  5. `agent_exec_tools.go` (276) → con F7 (shell real windows-sys; el
-     sandbox_windows.go va con F7/F8).
-  6. `agent_core_turn.go` (767) + `agent_core_turn_runner.go` (765): el lazo,
+  **Pendiente (todo lo que queda pide el despacho de herramientas y el
+  proveedor, así que va con el orquestador F8):**
+  1. `agent_harness.go` (455), `agent_ptc.go` (232), `agent_bridge_tools.go`
+     (360), `agent_plugin_tools.go` (resto: esquema + despacho),
+     `agent_salvage_app.go` (60), `agent_reviewer_app.go` (65),
+     `agent_compact_semantic.go` (funciones App), `agent_web_search.go`
+     (red → F6 con httpGetLimited), `agent_exec_tools.go` (276 → con F7,
+     shell real windows-sys; sandbox_windows.go va con F7/F8).
+  2. `agent_core_turn.go` (767) + `agent_core_turn_runner.go` (765): el lazo,
      con el trait `agentProviderAdapter` como seam; sus tests grandes
      (agent_core_test.go, agent_brakes_*, e2e…).
-  7. Gates completos (workspace + tsc + vitest) → commit F5 cerrado → línea.
+  3. Gates completos (workspace + tsc + vitest) → commit F5 cerrado → línea.
+  *Nota de port nueva:* `CoworkStore::with_session_mut` (mutación de una
+  sesión + save, el patrón de persistSessionPlan); la fecha límite del plan
+  viaja en MILISEGUNDOS (UnixMilli del Go) — un bug de segundos cazado por el
+  propio test de persistencia.
   Notas de port ya tomadas: `truncate_head_chars` vive en `agent/mod.rs` (Go lo
   tiene en agent_compact.go); `path_rel` de permission_rules ahora es `pub`; los
   literales `git_clone`/`git_pull`/`git_push`/`run_code`/`shell_powershell`/
