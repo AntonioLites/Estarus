@@ -21,6 +21,7 @@ pub mod native_tools;
 pub mod open_path;
 pub mod parallel;
 pub mod partial_write;
+pub mod plan;
 pub mod plugin_tools;
 pub mod policy;
 pub mod profiles;

@@ -93,6 +93,9 @@ pub fn cowork_id(prefix: &str) -> String {
 }
 
 /// Paridá de `coworkStamp`: RFC3339 con nanosegundos.
+/// `planApprovalTimeout` (agent_plan.go): 24 h de tarjeta persistente.
+pub const PLAN_APPROVAL_TIMEOUT_SECS: i64 = 24 * 3600;
+
 pub fn cowork_stamp() -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -692,6 +695,29 @@ impl CoworkStore {
                 seen_messages.insert(mid);
             }
         }
+    }
+
+    /// Mutación de UNA sesión bajo el lock del store, con guardado al salir
+    /// (el patrón de `persistSessionPlan` y amigos de agent_plan.go, que en Go
+    /// toca `sessions[i]` con el mu tomado). `false` = sesión no encontrada.
+    pub fn with_session_mut(
+        &self,
+        session_id: &str,
+        f: &mut dyn FnMut(&mut CoworkSession),
+    ) -> bool {
+        let mut found = false;
+        {
+            let mut sessions = self.sessions.write().unwrap();
+            if let Some(s) = sessions.iter_mut().find(|s| s.id == session_id) {
+                found = true;
+                f(s);
+                s.updated_at = cowork_stamp();
+            }
+        }
+        if found {
+            let _ = self.save_locked();
+        }
+        found
     }
 
     /// Paridá de `saveLocked`: SQLite + snapshot JSON.
