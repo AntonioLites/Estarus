@@ -54,6 +54,18 @@ pub fn capitalize_spanish(s: &str) -> String {
     }
 }
 
+/// La flag `CREATE_NO_WINDOW` de los procesos lanzados por el agente (el
+/// `SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}` de Go).
+pub fn apply_hide_window(cmd: &mut std::process::Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    #[cfg(not(windows))]
+    let _ = cmd;
+}
+
 /// `toolFail` completo: título por herramienta + error capitalizado.
 pub fn tool_fail(name: &str, msg: &str) -> AgentToolStep {
     let normalized = normalize_native_tool_name(name);
