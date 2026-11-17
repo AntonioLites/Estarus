@@ -5,6 +5,31 @@
 
 pub const APP_VERSION: &str = "0.2.0";
 
+pub mod stores;
+
+/// Soporte común de los tests espejados (t.TempDir() de Go).
+#[cfg(test)]
+pub mod tests_support {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::Mutex;
+
+    static SEQ: AtomicU32 = AtomicU32::new(0);
+
+    /// Lock global para los tests que tocan APPDATA/variables de entorno.
+    pub fn env_lock() -> std::sync::MutexGuard<'static, ()> {
+        static ENV_LOCK: Mutex<()> = Mutex::new(());
+        ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn temp_dir(tag: &str) -> String {
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("estarus_{}_{}_{}", tag, n, std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        dir.to_string_lossy().to_string()
+    }
+}
+
 /// El manifiestu del canal (paridá con `infra::UpdateManifest`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UpdateManifest {

@@ -819,8 +819,8 @@ mod tests {
     use super::*;
     use crate::types_chat::CoworkMessage;
 
-    /// Los tests que tocan %USERPROFILE% se serializan: el equivalente Go
-    /// (t.Setenv) también prohíbe el paralelismo dentro del paquete.
+    // Los tests que tocan %USERPROFILE% se serializan: el equivalente Go
+    // (t.Setenv) también prohíbe el paralelismo dentro del paquete.
 
     /// Restaura %USERPROFILE% al terminar el test aunque pánicamente falle
     /// (equivalente a t.Cleanup de Go).
@@ -1649,9 +1649,8 @@ mod tests {
             "C:\\workspace\\proyecto",
             "C:\\x",
         );
-        assert_ne!(
-            dest.eq_ignore_ascii_case("C:\\workspace\\proyecto\\proyecto"),
-            true,
+        assert!(
+            !dest.eq_ignore_ascii_case("C:\\workspace\\proyecto\\proyecto"),
             "doble nido: {dest}"
         );
         assert!(

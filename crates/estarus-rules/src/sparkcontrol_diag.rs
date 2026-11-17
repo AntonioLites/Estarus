@@ -130,7 +130,6 @@ pub fn set_completion_token_budget(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
 
     fn headers(pairs: &[(&str, &str)]) -> Headers {
         pairs

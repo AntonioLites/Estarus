@@ -41,7 +41,7 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 | F0 | Esqueleto: workspace, crates, frontend copiado, docs | ✅ (16/11/2026) |
 | F1 | `crates/estarus-rules` ← `internal/estaruscore/rules` (85 ficheros) | ✅ (16/11/2026) |
 | F2 | `crates/estarus-runtime` ← `internal/runtime` (2) | ✅ (16/11/2026) |
-| F3 | Stores (config, sessions, journal, knowledge, projects…) | ⬜ |
+| F3 | Stores (config, sessions, journal, knowledge, projects…) | ✅ (17/11/2026) |
 | F4 | Infra + updates (ed25519 con el mismo payload) | ⬜ (semilla con tests) |
 | F5 | Agente (turn, frenos, compact, plan, tools, parallel, salvage, journal) | ⬜ |
 | F6 | Wires (OpenAI/Anthropic, web_search, hub) | ⬜ |
@@ -96,6 +96,43 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
   documentado en cada función. Los 3 `*_test.go` espejados (5 tests Rust, con lock
   propio para el flag global). **Puertas:** fmt/clippy limpios, `cargo test`
   **316/316** totales, frontend sin cambios (396/396 de F1).
+
+- **F3 (17/11/2026) — HECHO.** Stores de `crates/estarus` completos: los doce
+  módulos previos (`commands`, `computer_use`, `cowork`, `hooks`, `instructions`,
+  `permission_rules`, `plugins`, `projects`, `session_bitacora`, `session_log`,
+  `skills`, `turn_journal`) más los dos que faltaben, ya remataos nesta sesión:
+  - `model_config.rs` ← `model_config_store.go` (476 lln.) + helpers
+    `model_capabilities.go`/`wires/core_profile.go`: tipos del documentu
+    (`ModelConfigFile`/`ModelProviderConfig`/`ModelEntryConfig`/
+    `ModelReasoningConfig`/`ModelToolsConfig`/`ActiveModelConfigInfo`), store con
+    `start`/`replace`/`lookup`/`set_core_profile`, y les funciones llibres
+    `active_model_config_entry`, `get_active_model_config`,
+    `apply_model_tool_config`, `fn_name_of`, `resolve_core_profile`,
+    `detect_model_vision` (tabla de families verbatim), `core_profile_auto` y
+    `model_parameters_from_name` (regex `(\d+(?:\.\d+)?)\s*b\b`, tope 4000). Los
+    6 tests de `model_config_store_test.go` espeyaos + 3 nuevos de visión/perfiles
+    → **9/9**.
+  - `knowledge.rs` ← `knowledge_store.go` + `knowledge_daily.go` +
+    `knowledge_stats.go` (1060 lln.): nodos/aristes/menciones del grafo, semáu
+    del Vault por defeutu, `start`/`save_config`/`seed_default_vault`, y les
+    funciones pures `title_mentions(_lower)`, `strip_hidden_comments`,
+    `mask_for_link` (enmascaráu con espacios del mesmu tamañu),
+    `first_plain_mention_any` (con mapa de offsets `lowerWithMap`),
+    `normalize_knowledge_id`, `plain_preview`, `parse_tags`, `parse_aliases`,
+    `merge_note_tags`, `inline_tags`, `rewrite_incoming_links`,
+    `secure_knowledge_path`, `sanitize_note_name`, `trash_file_name` (base 36),
+    `strip_vault_note_body` y `count_words_and_chars`; más los métodos del App
+    como funciones llibres (`get_knowledge_graph`, `select_knowledge_vault`,
+    `read/save/link/rename/delete/create`, `open_knowledge_in_obsidian`,
+    `get_vault_stats`, `open_daily_note`). Les 7 bateríes de tests Go
+    (`*_test.go` d'aliases, daily, hidden, mentions, obsidian, stats, trash)
+    cubiertes con **10** `#[test]` → **10/10**. Paridá notable: `filepath.Clean`
+    colapsa `../out.md` a `out.md` ensin error (el error ye pa `..` sueltu y
+    absolutas), como nel Go.
+  **Puertes:** `cargo fmt --check` llimpiu, `cargo clippy -- -D warnings` ensin
+  avisos, `cargo test` del workspace en verde (exit 0), `npx tsc --noEmit` llimpiu
+  y `npx vitest run` **396/396**. Nota: `test_backfill_ssh_desde_json` (cowork)
+  usa rede y tarda ~60 s; nun ye regresión d'esta fase.
 
 ## Cómo siguir (próxima sesión)
 

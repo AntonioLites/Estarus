@@ -1136,7 +1136,7 @@ mod tests {
                 target_file: fijado.clone(),
                 ..Default::default()
             },
-            &[escrito.clone()],
+            std::slice::from_ref(&escrito),
             &fijado,
         );
         assert!(

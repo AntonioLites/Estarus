@@ -882,7 +882,7 @@ mod tests {
         assert!(got.contains("Archivo: C:\\t\\a.html"));
         assert!(!launcher_patch_nudge("").contains("Archivo:"));
 
-        let dir = crate::tests_support::temp_dir("salvage_nudge");
+        let _dir = crate::tests_support::temp_dir("salvage_nudge");
         // Fuera de tarea de archivo: no empuja.
         assert!(!should_keep_file_nudging(&TaskSpec::default(), &[]));
         // Tarea de archivo sin path: empuja.

@@ -803,7 +803,7 @@ mod tests {
         ];
         assert!(history_has_open_file_work(&sin_assistant));
         // Herramienta de solo-lectura con assistant sin marcador: no abierta.
-        assert!(!history_has_open_file_work(&vec![
+        assert!(!history_has_open_file_work(&[
             msg("user", &format!("crea un html en la carpeta {dir}"), ""),
             msg("tool", "3 archivos", "list_dir"),
             msg("assistant", "Listo.", ""),

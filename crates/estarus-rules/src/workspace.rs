@@ -376,9 +376,8 @@ pub fn resolve_known_folder(lower: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
 
-    /// Los tests tocan la global USERS_ROOT_FOR_TESTS: se serializan.
+    // Los tests tocan la global USERS_ROOT_FOR_TESTS: se serializan.
 
     /// Equivalente a t.Cleanup en perfilesFalsos: restablece la raíz de
     /// perfiles aunque el test pánicamente falle.
@@ -398,7 +397,7 @@ mod tests {
         let root = crate::tests_support::temp_dir(tag);
         let real_dir = format!("{}\\JaneDoe\\Escritorio\\proyecto", root);
         std::fs::create_dir_all(&real_dir).unwrap();
-        std::fs::write(&format!("{}\\main.js", real_dir), "console.log(1);").unwrap();
+        std::fs::write(format!("{}\\main.js", real_dir), "console.log(1);").unwrap();
         set_users_profiles_root_for_tests(&root);
         (root, real_dir, RootGuard)
     }
@@ -411,7 +410,7 @@ mod tests {
         let (root, real_dir, _guard) = perfiles_falsos("ws_repair");
         let mal = format!(
             "{}\\main.js",
-            format!("{}\\Jane Doe\\Escritorio\\proyecto", root)
+            format_args!("{}\\Jane Doe\\Escritorio\\proyecto", root)
         );
         let got = expand_user_path(&mal);
         let want = format!("{}\\main.js", real_dir);
@@ -438,14 +437,19 @@ mod tests {
             "ruta existente reescrita"
         );
         // Perfil con espacios cuya variante corregida tampoco existe → intacta.
-        let inventada = format!("{}\\x.txt", format!("{}\\Jane Doe\\Escritorio\\nada", root));
+        let inventada = format_args!(
+            "{}\\x.txt",
+            format_args!("{}\\Jane Doe\\Escritorio\\nada", root)
+        )
+        .to_string();
         assert_eq!(
             expand_user_path(&inventada),
             clean_path(&inventada),
             "ruta sin corrección posible reescrita"
         );
         // Perfil sin espacios → intacta.
-        let otra = format!("{}\\y.txt", format!("{}\\JaneDoe\\Descargas", root));
+        let otra =
+            format_args!("{}\\y.txt", format_args!("{}\\JaneDoe\\Descargas", root)).to_string();
         assert_eq!(
             expand_user_path(&otra),
             clean_path(&otra),
