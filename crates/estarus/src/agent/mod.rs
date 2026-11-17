@@ -24,6 +24,8 @@ pub mod partial_write;
 pub mod plugin_tools;
 pub mod policy;
 pub mod profiles;
+pub mod prompt;
+pub mod search_budget;
 pub mod tool_contract;
 pub mod tool_steps;
 pub mod tools;
