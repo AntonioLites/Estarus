@@ -531,6 +531,10 @@ impl CoworkStore {
                 }
             }
         }
+        // Suelta el write guard antes de persistir: `save_sqlite_locked`
+        // vuelve a pedir `sessions.read()` y con el lock en mano sería un
+        // bloqueo mutuo (en Go ambas son variantes *Locked sin re-lock).
+        drop(items);
         if changed {
             let _ = self.save_sqlite_locked();
         }

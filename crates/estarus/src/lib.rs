@@ -5,6 +5,7 @@
 
 pub const APP_VERSION: &str = "0.2.0";
 
+pub mod infra;
 pub mod stores;
 
 /// Soporte común de los tests espejados (t.TempDir() de Go).
@@ -30,14 +31,17 @@ pub mod tests_support {
     }
 }
 
-/// El manifiestu del canal (paridá con `infra::UpdateManifest`).
+/// El manifiestu del canal (paridá con `infra::UpdateManifest`). Los campos
+/// son toos con default pa calcar la tolerancia de `json.Unmarshal` de Go.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UpdateManifest {
+    #[serde(default)]
     pub version: String,
-    #[serde(rename = "installer_url")]
+    #[serde(default, rename = "installer_url")]
     pub installer_url: String,
-    #[serde(rename = "sha256")]
+    #[serde(default, rename = "sha256")]
     pub sha256: String,
+    #[serde(default)]
     pub notes: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub signature: String,

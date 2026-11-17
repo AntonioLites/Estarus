@@ -42,7 +42,7 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 | F1 | `crates/estarus-rules` ← `internal/estaruscore/rules` (85 ficheros) | ✅ (16/11/2026) |
 | F2 | `crates/estarus-runtime` ← `internal/runtime` (2) | ✅ (16/11/2026) |
 | F3 | Stores (config, sessions, journal, knowledge, projects…) | ✅ (17/11/2026) |
-| F4 | Infra + updates (ed25519 con el mismo payload) | ⬜ (semilla con tests) |
+| F4 | Infra + updates (ed25519 con el mismo payload) | ✅ (17/11/2026) |
 | F5 | Agente (turn, frenos, compact, plan, tools, parallel, salvage, journal) | ⬜ |
 | F6 | Wires (OpenAI/Anthropic, web_search, hub) | ⬜ |
 | F7 | Computer use + SSH (`windows-sys`, ssh_config, Tailscale) | ⬜ |
@@ -132,10 +132,51 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
   **Puertes:** `cargo fmt --check` llimpiu, `cargo clippy -- -D warnings` ensin
   avisos, `cargo test` del workspace en verde (exit 0), `npx tsc --noEmit` llimpiu
   y `npx vitest run` **396/396**. Nota: `test_backfill_ssh_desde_json` (cowork)
-  usa rede y tarda ~60 s; nun ye regresión d'esta fase.
+  usa rede y tarda ~60 s; nun ye regresión d'esta fase. ⚠️ Correxida en F4: nun
+  yera rede, yera un bloqueo mutuo (ver F4).
+
+- **F4 (17/11/2026) — HECHO.** Paquete `infra` completu, port 1:1 de
+  `Estarus/internal/estarus/infra`: los ocho módulos de `crates/estarus/src/infra`
+  (`account`, `automations`, `recycle_bin`, `scheduler_cron` veníen de la sesión
+  anterior, 13 tests; y los cuatro de esta sesión):
+  - `entitlements.rs` ← `entitlements.go`: `ModuleStore` col catálogu local
+    (`catalog.json` semáu si falta), `default_data_dir` (LOCALAPPDATA), la vista
+    `status_for` colos cuatro mensaxes, `install_package` (esquemes https/file,
+    hash SHA-256, `unzip_module` col crate `zip` y gueta de camín seguro,
+    INSTALLED.json), `merge_features` y `valid_module_feature`. **5 tests**.
+  - `github.rs` ← `github.go`: `GithubStore` (JSON 0600), `GithubConfig` con
+    cuentes múltiples, `touch_locked` (refrescu en sitiu por login), `account_by_id`,
+    `github_account_id`, `token_hint` (primeros/últimos 4 chars) y `source_label`.
+    **2 tests**.
+  - `usage.rs` ← `usage.go`: `UsageStore` con ventana deslizante de 8000 y
+    `record` qu'enriquez l'eventu (at/id/total/source), `stats` (heatmap de 84
+    díes, racha, P95 de latencies, proveyores y modelos ordenaos por tokens, los
+    ocho primeros, porcentaxes), `estimate_text_tokens` y el parseo RFC3339
+    propiu (sin dependencia chrono). **5 tests**.
+  - `updates.rs` ← `updates.go` (500 lln.): canales estable/experimental y presets
+    por URL, `UpdateManager` coles ranuras de descarga cancelables, `load_channel`
+    (variables d'entornu sobre `channel.json`), `base_status`, `detect_distribution`,
+    `decode_update_manifest` (BOM), `validate_update_manifest`, `compare_versions`
+    + `split_version` (semver col sufij prerelease), `fetch_manifest` /
+    `fetch_manifest_from_url` (firma obligatoria), `download_installer` (progresu),
+    `verify_sha256`, `write_channel`, `safe_export_name` y `hidden_command`
+    (CREATE_NO_WINDOW). Los GET de los tests van sobre un servidor TCP propiu de
+    llende fixa (l'iterador `incoming()` de Rust nunca fina y bloquiaría'l
+    procesu de test). **8 tests**, más los 4 de la firma ed25519 de la semilla en
+    `lib.rs` (manifest real de la 0.1.172).
+  - Dos bugs de paridá cazos polos propios tests: el `UpdateManifest` de `lib.rs`
+    necesita `serde(default)` en tolos campos (tolerancia de `json.Unmarshal`),
+    y `backfill_ssh_target_from_json_locked` (cowork) tenía un **bloqueo mutuo
+    real** de `RwLock`: tomaba `sessions.write()` y llamaba a
+    `save_sqlite_locked` (que pide `sessions.read()`) col guard en mano — en Go
+    dambes funciones son `*Locked` ensin re-lock. El test que «tardaba ~60 s por
+    rede» en F3 yera esti bloquéu; agora pasa en <1 s.
+  **Puertes:** `cargo fmt --check` llimpiu, `cargo clippy -- -D warnings` ensin
+  avisos, `cargo test` del workspace en verde (**458** = 139 + 314 + 5),
+  `npx tsc --noEmit` llimpiu y `npx vitest run` **396/396**.
 
 ## Cómo siguir (próxima sesión)
 
 1. Lleer esti HANDOFF y `docs/INDICE.md`.
-2. Siguir la primer fase ⬜ de la tabla (F1: `internal/estaruscore/rules` → `crates/estarus-rules`).
+2. Siguir la primer fase ⬜ de la tabla (F5: l'axente — `agent*.go` → `crates/estarus`).
 3. Gates → commit → línea equí mesmu.
