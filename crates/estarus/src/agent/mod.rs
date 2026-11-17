@@ -13,6 +13,7 @@ pub mod edit_anchor;
 pub mod edit_fuzzy;
 pub mod messages_normalize;
 pub mod model_limits;
+pub mod native_tools;
 pub mod parallel;
 pub mod plugin_tools;
 pub mod policy;

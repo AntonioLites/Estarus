@@ -63,15 +63,9 @@ pub fn batch_can_run_parallel(calls: &[ChatToolCall], permission: &str, skip_exe
 /// Go): lo aporta el despacho de herramientas (F5.8).
 pub type ToolExecutor<'a> = &'a (dyn Fn(&ChatToolCall) -> AgentToolStep + Send + Sync);
 
-/// `toolFail`: el paso de error estándar (paridad del helper de Go).
-pub fn tool_fail(name: &str, msg: &str) -> AgentToolStep {
-    AgentToolStep {
-        name: name.to_string(),
-        title: name.to_string(),
-        content: format!("Error: {msg}"),
-        ..Default::default()
-    }
-}
+/// `toolFail`: el paso de error estándar (la versión completa vive en
+/// `native_tools`, con el título por herramienta).
+pub use super::native_tools::tool_fail;
 
 /// `executeToolCallBatch`: paralelo cuando la tabla lo permite (tandas de
 /// diez), serie en caso contrario. `cancelled` sustituye al ctx de Go.
