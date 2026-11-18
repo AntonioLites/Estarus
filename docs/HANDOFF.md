@@ -221,7 +221,25 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
     `flex_re_first` ahora usa el regex literal del Go (no anclado a inicio de
     línea en las formas de bloque) — cazado por el test del marcador legacy
     `<!-- ESTARUS_CONTINUE -->` a mitad de línea.
-- **Guion F5 restante (tras 4d; el lazo es lo que queda):**
+  - **Parcial 5a (18/11): esqueleto del lazo.** `provider_adapter.rs` ←
+    `agent_provider_adapter.go` (trait `ProviderAdapter` con
+    `complete`/`complete_tools`; el proveedor HTTP/SSE real va con F6) y
+    `core_turn.rs` ← `agent_core_turn.go` + `agent_core_turn_runner.go`
+    (esqueleto): `TURN_WALL_CLOCK` 25 min, `RemoteTurnFooter` (host/dir; el
+    `RemoteHost` completo viene con bridge_tools F8), los nudges
+    (`start_work_nudge`, verbatim) y clarificadores (`clarify_after_motor_fail`,
+    `clarify_after_incomplete_work`), `last_assistant_recap`, `final_recap`
+    (recap real del modelo o caída determinista), `request_final_summary_with`
+    (seam `CompleteToolsSeam`, guardas de cancelación y «no parece cierre»),
+    `chat_tool_message_for` (con/sin visión), `completions_tool_images_to_user`,
+    `strip_images_from_messages`, `looks_like_image_rejection`,
+    `TurnOutcomeKind` (Continue/Finish/Direct) + constructores,
+    `CoreTurnRunner` (estado del turno: ctx/model/prompt/history/tools/
+    permission/turn_goal/spec/root/trust/remote_turn/step_tools/openai_tools/
+    ctx_win/steps/messages/last_assistant/last_reasoning/st/turn_budget) y los
+    fusibles reexportados de rules. 12 tests. **293 tests en estarus** (586+
+    workspace).
+- **Guion F5 restante (tras 5a; el lazo es lo que queda):**
   *Portado ya (además del lote de la mañana):* `parallel` (tabla de
   concurrencia + lote con hilos prestados), `approval` (gate por sesión R37,
   grants R75, auto-deny 10 min, toolNeedsUserConfirm), `plugin_tools` (registro
