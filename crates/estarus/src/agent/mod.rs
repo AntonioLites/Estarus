@@ -9,6 +9,7 @@
 pub mod approval;
 pub mod compact;
 pub mod compact_semantic;
+pub mod core_turn;
 pub mod edit_anchor;
 pub mod edit_fuzzy;
 pub mod finalize;
@@ -28,6 +29,7 @@ pub mod plugin_tools;
 pub mod policy;
 pub mod profiles;
 pub mod prompt;
+pub mod provider_adapter;
 pub mod ptc;
 pub mod reviewer_app;
 pub mod salvage_app;
