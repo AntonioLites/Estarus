@@ -337,23 +337,35 @@ pub fn tool_touches_files(name: &str) -> bool {
 /// como mutante. Las herramientas de plugins (side_effect) y de control del
 /// ordenador se añaden en F5.8/F7 cuando porten sus módulos.
 pub fn tool_is_mutating(name: &str) -> bool {
-    matches!(
-        normalize_native_tool_name(name).as_str(),
+    match normalize_native_tool_name(name).as_str() {
         NATIVE_TOOL_WRITE_FILE
-            | NATIVE_TOOL_EDIT_FILE
-            | NATIVE_TOOL_APPLY_PATCH
-            | NATIVE_TOOL_CREATE_FOLDER
-            | NATIVE_TOOL_DELETE_PATH
-            | NATIVE_TOOL_RENAME_PATH
-            | NATIVE_TOOL_RUN_POWERSHELL
-            | NATIVE_TOOL_RUN_CMD
-            | NATIVE_TOOL_TASK_START
-            | NATIVE_TOOL_GIT_COMMIT
-            | NATIVE_TOOL_GIT_CLONE
-            | NATIVE_TOOL_GIT_PULL
-            | NATIVE_TOOL_GIT_PUSH
-            | NATIVE_TOOL_RUN_CODE
-    )
+        | NATIVE_TOOL_EDIT_FILE
+        | NATIVE_TOOL_APPLY_PATCH
+        | NATIVE_TOOL_CREATE_FOLDER
+        | NATIVE_TOOL_DELETE_PATH
+        | NATIVE_TOOL_RENAME_PATH
+        | NATIVE_TOOL_RUN_POWERSHELL
+        | NATIVE_TOOL_RUN_CMD
+        | NATIVE_TOOL_TASK_START
+        | NATIVE_TOOL_GIT_COMMIT
+        | NATIVE_TOOL_GIT_CLONE
+        | NATIVE_TOOL_GIT_PULL
+        | NATIVE_TOOL_GIT_PUSH
+        | NATIVE_TOOL_RUN_CODE => true,
+        _ => {
+            // Herramientas contribuidas por plugins: side_effect marca
+            // escritura (prohibida en modo plan pre-aprobación, paridad ZCode).
+            let (side_effect, ok) = super::plugin_tools::plugin_tool_side_effect(name);
+            if ok {
+                return side_effect;
+            }
+            // Control del ordenador (refino 0.0.81): mover/clickar/teclear es
+            // escribir en el escritorio → ocultas en modo plan pre-aprobación.
+            // El consentimiento global es el botón maestro, no una tarjeta por
+            // acción (ver toolNeedsUserConfirm).
+            super::approval::is_computer_write_tool(name)
+        }
+    }
 }
 
 /// `toolIsDangerous`.
