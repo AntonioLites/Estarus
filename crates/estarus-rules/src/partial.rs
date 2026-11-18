@@ -55,40 +55,17 @@ pub fn continue_marker_in(text: &str) -> String {
 }
 
 /// `EstarusContinueFlexRe`: reconoce los tres formatos del marcador, incluyíos
-/// los de comentariu de llinia. Implementación manual equivalente.
+/// los de comentariu de llinia. Como'l regex de Go, busca en cualquier posición
+/// (non ancoráu al aniciu de llinia nes formes de bloque).
 fn flex_re_first(text: &str) -> Option<String> {
-    for line in text.split('\n') {
-        let t = line.trim_end_matches('\r');
-        let tt = t.trim_start_matches([' ', '\t']);
-        if let Some(rest) = tt.strip_prefix("<!--") {
-            let inner = rest.trim();
-            let inner = inner.strip_suffix("-->").unwrap_or(inner).trim();
-            let inner = inner.strip_prefix("ESTARUS_").unwrap_or(inner);
-            if inner.eq_ignore_ascii_case("CONTINUE") {
-                return Some(tt.to_string());
-            }
-        } else if let Some(rest) = tt.strip_prefix("/*") {
-            let inner = rest.trim();
-            let inner = inner.strip_suffix("*/").unwrap_or(inner).trim();
-            let inner = inner.strip_prefix("ESTARUS_").unwrap_or(inner);
-            if inner.eq_ignore_ascii_case("CONTINUE") {
-                return Some(tt.to_string());
-            }
-        } else if let Some(rest) = tt.strip_prefix("//") {
-            let inner = rest.trim();
-            let inner = inner.strip_prefix("ESTARUS_").unwrap_or(inner);
-            if inner.eq_ignore_ascii_case("CONTINUE") {
-                return Some(tt.to_string());
-            }
-        } else if let Some(rest) = tt.strip_prefix('#') {
-            let inner = rest.trim();
-            let inner = inner.strip_prefix("ESTARUS_").unwrap_or(inner);
-            if inner.eq_ignore_ascii_case("CONTINUE") {
-                return Some(tt.to_string());
-            }
-        }
-    }
-    None
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| {
+        regex::Regex::new(
+            r"(?i)<!--\s*(?:ESTARUS_)?CONTINUE\s*-->|/\*\s*(?:ESTARUS_)?CONTINUE\s*\*/|(?m)^[ \t]*(?://|#)[ \t]*(?:ESTARUS_)?CONTINUE[ \t]*\r?$",
+        )
+        .unwrap()
+    });
+    re.find(text).map(|m| m.as_str().trim().to_string())
 }
 
 /// `htmlSkeletonPlaceholderRe` y `placeholder_comment_in` dan cabida al

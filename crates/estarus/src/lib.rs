@@ -83,7 +83,7 @@ pub fn verify_update_manifest_signature(m: &UpdateManifest) -> Result<bool, Stri
     Ok(pub_key.verify_strict(payload.as_bytes(), &sig).is_ok())
 }
 
-fn base64_decode(s: &str) -> Option<Vec<u8>> {
+pub fn base64_decode(s: &str) -> Option<Vec<u8>> {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let s = s.trim();
     if s.is_empty() {
