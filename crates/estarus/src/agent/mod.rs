@@ -7,6 +7,7 @@
 //! la fijan los tests espejo de cada `*_test.go`.
 
 pub mod approval;
+pub mod bridge;
 pub mod compact;
 pub mod compact_semantic;
 pub mod core_turn;

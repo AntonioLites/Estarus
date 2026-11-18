@@ -479,14 +479,20 @@ pub mod fuses {
 #[allow(clippy::too_many_arguments)]
 pub fn taller_session_footer(
     permission: &str,
-    remote_footer_text: Option<&str>,
+    remote: Option<(&crate::agent::bridge::RemoteHost, &str)>,
     workspace_root: &str,
-    bridge_footer: &str,
+    bridge_hosts: &[crate::agent::bridge::RemoteHost],
+    github_account: Option<&crate::infra::github::GithubAccountEntry>,
 ) -> String {
-    if let Some(remote) = remote_footer_text {
-        // Taller remoto: el pie describe la máquina y su carpeta.
+    if let Some((host, dir)) = remote {
+        // Taller remoto: el pie describe la máquina y su carpeta; las rutas
+        // locales (escritorio, workspace) no aplican en este turno.
         let mut b = super::prompt::permission_policy_line(permission);
-        b.push_str(remote);
+        b.push_str(&crate::agent::bridge::remote_workshop_footer(
+            host,
+            dir,
+            github_account,
+        ));
         return b;
     }
     let mut b = super::prompt::permission_policy_line(permission);
@@ -500,7 +506,11 @@ pub fn taller_session_footer(
         b.push_str(root);
         b.push_str("\nLas rutas relativas se resuelven contra esta carpeta. Usa git_status / git_diff / git_commit si el usuario pide git.");
     }
-    b.push_str(bridge_footer);
+    // Conexiones que el usuario autoriza: el asistente sabe que existen.
+    b.push_str(&crate::agent::bridge::bridge_session_footer(
+        bridge_hosts,
+        github_account,
+    ));
     b
 }
 
@@ -515,9 +525,10 @@ pub fn build_native_agent_messages(
     permission: &str,
     pre_steps: &[AgentToolStep],
     spec: &TaskSpec,
-    remote_footer_text: Option<&str>,
+    remote: Option<(&crate::agent::bridge::RemoteHost, &str)>,
     workspace_root: &str,
-    bridge_footer: &str,
+    bridge_hosts: &[crate::agent::bridge::RemoteHost],
+    github_account: Option<&crate::infra::github::GithubAccountEntry>,
     skills_block: &str,
     computer_use_on: bool,
     instructions_block: &str,
@@ -525,9 +536,10 @@ pub fn build_native_agent_messages(
 ) -> Vec<ChatMessage> {
     let session_footer = taller_session_footer(
         permission,
-        remote_footer_text,
+        remote,
         workspace_root,
-        bridge_footer,
+        bridge_hosts,
+        github_account,
     );
     let mut messages = super::harness::build_static_agent_messages(
         prompt,
@@ -561,7 +573,7 @@ pub fn build_native_agent_messages(
             }
         } else {
             extra.push_str("\n[Modo plan]\n");
-            if remote_footer_text.is_some() {
+            if remote.is_some() {
                 extra.push_str("- Estás en modo plan: con ssh_run SOLO comandos de lectura (cat, ls, grep, git status/diff); nada de crear, editar ni borrar en el equipo remoto.\n");
             } else {
                 extra.push_str("- Estás en modo plan: NO creas, modifiches ni borras archivos. Sólo herramientas de lectura (read_file, list_dir, grep, find, open_path, web_search, web_fetch, git_status, git_diff).\n");
@@ -577,7 +589,7 @@ pub fn build_native_agent_messages(
         extra.push_str(
             "- Modo Objetivo activo: NO pidas «continúa», «adelante» ni confirmación al usuario.\n",
         );
-        if remote_footer_text.is_some() {
+        if remote.is_some() {
             extra.push_str(
                 "- Sigue con ssh_run hasta que el objetivo quede cumplido en la carpeta remota.\n",
             );
@@ -599,7 +611,7 @@ pub fn build_native_agent_messages(
             extra.push('\n');
         }
     }
-    if spec.is_file_task() && remote_footer_text.is_none() {
+    if spec.is_file_task() && remote.is_none() {
         // [Archivo] describe el juego de herramientas LOCAL.
         extra.push_str("\n[Archivo]\n");
         if run_code_offered {
@@ -632,7 +644,7 @@ pub fn build_native_agent_messages(
     }
     // [Kit de acciones] paridad ZCode.
     extra.push_str("\n\n[Kit de acciones — usa estas herramientas clicables]\n");
-    if remote_footer_text.is_none() {
+    if remote.is_none() {
         extra.push_str("- `subagent` (el Agent de ZCode): delega una subtarea complexa o una investigación ampla a un subagente. Úsalo cuando tengas varias rutas/búsquedas a cubrir, necesites leer mucho contexto, o una subtarea se pueda corre de forma independente — el subagente devuelva la conclusión y tu conservas el contexto principal. Perfil `explore` = solo lectura, para investigación ampla (búsquedas fan-out). Perfil `general-purpose` = ejecuta subtareas de trabajo. No lo uses para búsquedas puntuales simples: lee directo.\n");
     }
     extra.push_str("- `todo_write` (el TodoWrite de ZCode): al INICIO de una tarea de trabajo arma la lista de todos del plan con statuses (`pending`, `in_progress`, `completed`). Marca `in_progress` la tarea que empieces y `completed` la que termines, y RE-ENVÍA `todo_write` con la lista actualizada a medida que avanzas — el usuario ve el marcado avanzar en la interfaz. Cuando el trabajo esté terminando, envía la lista completa con todo `completed` (no pidas confirmación para marcar).\n");
@@ -2215,10 +2227,12 @@ pub struct CoreTurnServices<'a> {
     pub skills_block: String,
     /// El bloque de instrucciones del usuario ya montado.
     pub instructions_block: String,
-    /// El pie de puentes ya montado (`bridgeSessionFooter`, F8).
-    pub bridge_footer: String,
-    /// El pie del taller remoto ya montado (None = turno local).
-    pub remote_footer_text: Option<String>,
+    /// Las máquinas autorizadas del panel de Conexiones (`remoteAuthorizedHosts`).
+    pub bridge_hosts: Vec<crate::agent::bridge::RemoteHost>,
+    /// La cuenta GitHub activa (None = sin cuenta).
+    pub github_account: Option<crate::infra::github::GithubAccountEntry>,
+    /// El taller remoto del turno: (máquina, carpeta). None = turno local.
+    pub remote_turn: Option<(crate::agent::bridge::RemoteHost, String)>,
     /// El data dir de la bitácora.
     pub data_dir: String,
     /// Cierres del finish (stores reales de F8; None = sin App).
@@ -2326,9 +2340,12 @@ pub fn run_core_turn(
     r.trust = services.trust;
     r.step_tools = services.step_tools.clone();
     r.remote_turn = services
-        .remote_footer_text
+        .remote_turn
         .as_ref()
-        .map(|_| RemoteTurnFooter::default());
+        .map(|(host, dir)| RemoteTurnFooter {
+            host: crate::agent::bridge::remote_display_name(host),
+            dir: dir.clone(),
+        });
     r.openai_tools = r.step_tools.clone();
     if r.remote_turn.is_none() {
         r.openai_tools = filter_open_ai_tools(&r.spec, &r.step_tools, services.computer_names);
@@ -2356,9 +2373,13 @@ pub fn run_core_turn(
         permission,
         pre_steps,
         &r.spec,
-        services.remote_footer_text.as_deref(),
+        services
+            .remote_turn
+            .as_ref()
+            .map(|(host, dir)| (host, dir.as_str())),
         &r.root,
-        &services.bridge_footer,
+        &services.bridge_hosts,
+        services.github_account.as_ref(),
         &services.skills_block,
         services.computer_use_on,
         &services.instructions_block,
@@ -3446,8 +3467,9 @@ mod tests {
             computer_use_on: false,
             skills_block: String::new(),
             instructions_block: String::new(),
-            bridge_footer: String::new(),
-            remote_footer_text: None,
+            remote_turn: None,
+            bridge_hosts: Vec::new(),
+            github_account: None,
             data_dir: dir.clone(),
             finalize_todos: None,
             reset_plan: None,
@@ -3667,7 +3689,8 @@ mod tests {
             &spec,
             None,
             "C:\\tmp\\taller",
-            "",
+            &[],
+            None,
             "",
             false,
             "",
@@ -3702,7 +3725,8 @@ mod tests {
             &spec,
             None,
             "",
-            "",
+            &[],
+            None,
             "",
             false,
             "",
@@ -3730,7 +3754,8 @@ mod tests {
             &spec,
             None,
             "",
-            "",
+            &[],
+            None,
             "",
             false,
             "",
@@ -3760,7 +3785,8 @@ mod tests {
             &spec,
             None,
             "",
-            "",
+            &[],
+            None,
             "",
             false,
             "",
