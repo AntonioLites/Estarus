@@ -3311,6 +3311,8 @@ mod tests {
     struct ScriptedProvider {
         results: std::sync::Mutex<Vec<ChatToolsResult>>,
         llamadas: usize,
+        /// El esquema que vio en cada ronda (el `alternNudgeProvider` de Go).
+        tool_names: std::sync::Mutex<Vec<Vec<String>>>,
     }
     impl ScriptedProvider {
         fn tool_call(name: &str, args: serde_json::Value) -> ChatToolsResult {
@@ -3334,6 +3336,7 @@ mod tests {
             Self {
                 results: std::sync::Mutex::new(Vec::new()),
                 llamadas: 0,
+                tool_names: std::sync::Mutex::new(Vec::new()),
             }
         }
     }
@@ -3359,6 +3362,17 @@ mod tests {
             _tool_choice: &str,
         ) -> Result<ChatToolsResult, String> {
             self.llamadas += 1;
+            self.tool_names.lock().unwrap().push(
+                _tools
+                    .iter()
+                    .filter_map(|t| {
+                        t.get("function")
+                            .and_then(|f| f.get("name"))
+                            .and_then(|n| n.as_str())
+                            .map(String::from)
+                    })
+                    .collect(),
+            );
             let mut q = self.results.lock().unwrap();
             if q.is_empty() {
                 return Ok(ChatToolsResult {
@@ -3569,11 +3583,14 @@ mod tests {
                                 estarus_rules::natives::NATIVE_TOOL_WRITE_FILE => {
                                     let raw = args["path"].as_str().unwrap_or_default();
                                     let content = args["content"].as_str().unwrap_or_default();
-                                    let path = format!(
-                                        "{}\\{}",
-                                        ctx.turn_root.clone().unwrap_or_default(),
-                                        raw.trim_start_matches(['\\', '/'])
-                                    );
+                                    let root = ctx.turn_root.clone().unwrap_or_default();
+                                    // Ruta absoluta = tal cual; relativa = contra
+                                    // la raíz del turno (R35).
+                                    let path = if raw.contains(':') || raw.starts_with('/') {
+                                        raw.to_string()
+                                    } else {
+                                        format!("{}\\{}", root, raw.trim_start_matches(['\\', '/']))
+                                    };
                                     match std::fs::write(&path, content) {
                                         Ok(()) => AgentToolStep {
                                             name: name.clone(),
@@ -3878,6 +3895,187 @@ mod tests {
             out.content.contains("sin escribir ningún archivo")
                 || out.content.contains("diez rondas"),
             "cierre esperado por alternancia sin mutación: {:?}",
+            out.content
+        );
+    }
+
+    #[test]
+    fn test_v95_length_disguised_pinch_fuse() {
+        // Espejo de TestV95LengthDisguisedPinchFuse: finish_reason «length»
+        // con CERO de producción real no es truncamiento, es un pinchazo.
+        let mut acc = Acceptance::new("brake_pinch");
+        acc.script(vec![
+            ChatToolsResult {
+                finish_reason: "length".into(),
+                ..Default::default()
+            };
+            8
+        ]);
+        let out = acc.run(
+            "haz una pagina sencilla en pinchado.html",
+            "session-pinch",
+            "turn-pinch",
+        );
+        assert!(out.err.is_some(), "cierre honesto, no nil");
+        assert_eq!(acc.provider.llamadas, 3, "fusible maxConsecutiveErrors");
+        assert!(
+            out.content.contains("vacías"),
+            "cierre esperado por respuestas vacías: {:?}",
+            out.content
+        );
+    }
+
+    #[test]
+    fn test_v95_safety_repetition_blank_counts_as_empty() {
+        // Espejo de TestV95SafetyRepetitionBlankCountsAsEmpty: una ronda
+        // safety_repetition totalmente vacía ante el lazo ES un pinchazo,
+        // aunque los runes se emitieran (5000).
+        let mut acc = Acceptance::new("brake_rep");
+        acc.script(vec![
+            ChatToolsResult {
+                finish_reason: "safety_repetition".into(),
+                generated_runes: 5000,
+                ..Default::default()
+            };
+            8
+        ]);
+        let out = acc.run(
+            "haz una pagina sencilla en bucle.html",
+            "session-rep",
+            "turn-rep",
+        );
+        assert!(out.err.is_some(), "cierre honesto, no nil");
+        assert_eq!(acc.provider.llamadas, 3, "fusible maxConsecutiveErrors");
+        assert!(
+            out.content.contains("vacías"),
+            "cierre esperado por respuestas vacías: {:?}",
+            out.content
+        );
+    }
+
+    #[test]
+    fn test_alternating_search_agenda_writes_when_model_works() {
+        // Espejo de TestAlternatingSearchAgendaWritesWhenModelWorks: el freno
+        // de alternancia SOLO caza al que nunca escribe; con mutación con
+        // éxito se desarma y los cuatro archivos quedan en disco.
+        let mut acc = Acceptance::new("brake_alter_ok");
+        let html = "<!DOCTYPE html>\n<html><head><style>body{margin:0;background:#020617}</style></head><body><h1>Página</h1><main>Contenido real de la página de prueba con suficiente cuerpo.</main><script>console.log('lista')</script></body></html>";
+        let mut llamadas: Vec<estarus_rules::types_chat::ChatToolCall> = Vec::new();
+        for i in 1..=4i32 {
+            llamadas.push(estarus_rules::types_chat::ChatToolCall {
+                id: format!("call-{i}"),
+                call_type: "function".into(),
+                index: 0,
+                function: estarus_rules::types_chat::ChatToolCallFunction {
+                    name: estarus_rules::natives::NATIVE_TOOL_WRITE_FILE.into(),
+                    arguments: serde_json::json!({
+                        "path": format!("{}\\pruebadehtml\\pagina-{}.html", acc.dir, i),
+                        "content": html,
+                    })
+                    .to_string(),
+                },
+            });
+        }
+        acc.script(vec![
+            Acceptance::tool_call(
+                estarus_rules::natives::NATIVE_TOOL_WEB_SEARCH,
+                serde_json::json!({"query": "inspiración portadas"}),
+            ),
+            ChatToolsResult {
+                tool_calls: llamadas,
+                finish_reason: "tool_calls".into(),
+                ..Default::default()
+            },
+            ChatToolsResult {
+                content: "Listo: cuatro páginas en pruebadehtml.".into(),
+                finish_reason: "stop".into(),
+                ..Default::default()
+            },
+        ]);
+        let out = acc.run(
+            "créame una carpeta \"pruebadehtml\" con 4 html",
+            "s-alter-ok",
+            "t-alter-ok",
+        );
+        assert!(
+            !out.content.contains("diez rondas")
+                && !out.content.contains("sin escribir ningún archivo"),
+            "el freno de alternancia cortó trabajo legítimo que escribía: {:?}",
+            out.content
+        );
+        for i in 1..=4i32 {
+            let path = format!("{}\\pruebadehtml\\pagina-{}.html", acc.dir, i);
+            assert!(
+                std::path::Path::new(&path).exists(),
+                "falta {path} en disco (recap={:?})",
+                out.content
+            );
+        }
+    }
+
+    #[test]
+    fn test_alternating_nudge_restricts_next_round_tools() {
+        // Espejo de TestAlternatingNudgeRestrictsNextRoundTools: el nudge del
+        // freno de alternancia (ronda 7) y el esquema de la ronda siguiente no
+        // pueden divergir — la octava ronda ya no ve todo_write/web_search.
+        let mut acc = Acceptance::new("brake_nudge");
+        let dir = acc.dir.clone();
+        let mut script = Vec::new();
+        for i in 1..=7i32 {
+            if i % 2 == 1 {
+                script.push(Acceptance::tool_call(
+                    estarus_rules::natives::NATIVE_TOOL_TODO_WRITE,
+                    serde_json::json!({"todos": [{"content": format!("paso {i}"), "status": "in_progress"}]}),
+                ));
+            } else {
+                script.push(Acceptance::tool_call(
+                    estarus_rules::natives::NATIVE_TOOL_WEB_SEARCH,
+                    serde_json::json!({"query": format!("html de prueba {i}")}),
+                ));
+            }
+        }
+        script.push(Acceptance::tool_call(
+            estarus_rules::natives::NATIVE_TOOL_WRITE_FILE,
+            serde_json::json!({
+                "path": format!("{}\\demo.html", dir),
+                "content": "<!DOCTYPE html>\n<html><body><h1>Hola</h1></body></html>",
+            }),
+        ));
+        script.push(ChatToolsResult {
+            content: "Listo: demo.html en el escritorio.".into(),
+            finish_reason: "stop".into(),
+            ..Default::default()
+        });
+        acc.script(script);
+        let out = acc.run(
+            "créame un html de prueba en el escritorio",
+            "s-nudge",
+            "t-nudge",
+        );
+        let nombres = acc.provider.tool_names.lock().unwrap().clone();
+        assert!(nombres.len() >= 8, "rondas: {}", nombres.len());
+        // En la ronda 8 (tras el nudge) el esquema ya no ofrece lo prohibido.
+        let ronda8 = &nombres[7];
+        assert!(
+            !ronda8
+                .iter()
+                .any(|n| n == "todo_write" || n == "web_search" || n == "web_fetch"),
+            "la ronda 8 aún ve las herramientas prohibidas: {:?}",
+            ronda8
+        );
+        assert!(
+            ronda8.iter().any(|n| n == "write_file"),
+            "la ronda 8 debe conservar write_file: {:?}",
+            ronda8
+        );
+        assert!(
+            std::path::Path::new(&format!("{}\\demo.html", dir)).exists(),
+            "el archivo debía caer (recap={:?})",
+            out.content
+        );
+        assert!(
+            !out.content.contains("diez rondas"),
+            "la escritura desarma el freno: {:?}",
             out.content
         );
     }
