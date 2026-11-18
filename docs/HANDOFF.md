@@ -229,17 +229,53 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
     `RemoteHost` completo viene con bridge_tools F8), los nudges
     (`start_work_nudge`, verbatim) y clarificadores (`clarify_after_motor_fail`,
     `clarify_after_incomplete_work`), `last_assistant_recap`, `final_recap`
-    (recap real del modelo o caída determinista), `request_final_summary_with`
-    (seam `CompleteToolsSeam`, guardas de cancelación y «no parece cierre»),
+    (recap real del modelo o caída determinista), `request_final_summary_with`,
     `chat_tool_message_for` (con/sin visión), `completions_tool_images_to_user`,
     `strip_images_from_messages`, `looks_like_image_rejection`,
-    `TurnOutcomeKind` (Continue/Finish/Direct) + constructores,
-    `CoreTurnRunner` (estado del turno: ctx/model/prompt/history/tools/
-    permission/turn_goal/spec/root/trust/remote_turn/step_tools/openai_tools/
-    ctx_win/steps/messages/last_assistant/last_reasoning/st/turn_budget) y los
-    fusibles reexportados de rules. 12 tests. **293 tests en estarus** (586+
-    workspace).
-- **Guion F5 restante (tras 5a; el lazo es lo que queda):**
+    `TurnOutcomeKind` (Continue/Finish/Direct) + constructores y
+    `CoreTurnRunner` (todo el estado del turno). 12 tests.
+  - **Parcial 5b (18/11): `finish_turn`** ← `finishTurn`: vetos de honestidad
+    (regresión en disco con `file_regressed_reason`, mutación ausente con la
+    excepción de continuación `history_wrote_target_file`, evidencia de
+    ejecución), cierre de todos (`finalize_todos` seam) y del plan
+    (`reset_plan` seam), saneos (deliberación/eco de compactación nunca son
+    respuesta), resumen final con guardas, traducción del recap, transcript y
+    `ai:chat-done` (seams de `FinishServices`). 5 tests.
+  - **Parcial 5c (18/11): system del lazo.** `build_native_agent_messages`
+    (addenda por familia de modelo + extras [Objetivo]/[Archivo]/plan/
+    Modificación/Kit de acciones verbatim), `profiles.rs` ampliado con
+    `harness_profile_for_model`/`harness_model_addenda` (qwen3/deepseek
+    verbatim de `model_harness_profiles.go`), `taller_session_footer` (rama
+    local; la remota y puentes con F8), `annotate_and_emit_tool_step` +
+    `persist_and_emit_tool_steps` (`ai:tool-step` + `ai:tool-event` con
+    ok/error, R36). 4 tests + 2 de addenda.
+  - **Parcial 5d (18/11): rama sin llamadas.** `round_without_calls` completa
+    (guarda de ask respondida, clarify, flujo de plan con `spanish_plan_with` y
+    gate, TaskDone, goal reviewer con freno contado, retract-and-continue,
+    archivo abierto, rescates force_rewrite/harness-chunk, nudges y fusibles) +
+    `filter_open_ai_tools` + struct `RoundServices`. Mejora de paridad:
+    `flex_re_first` de `rules/partial.rs` usa el regex literal del Go.
+  - **Parcial 5e (18/11): rama con llamadas.** `round_with_calls` completa
+    (agenda no es trabajo, cap de shell, observable start, rompe-firmas con
+    `execute_batch` como seam, racha de fallos idénticos nudge-3/stop-4, freno
+    de alternancia con `restrict_after_alternating_nudge`, runaway,
+    re-clasificación tras ask_user, junk de truncamiento, presupuesto de
+    búsquedas, cierre por disco, mutación incompleta) + helpers puros
+    (`ask_user_answer_from_steps`, `trailing_junk_mutations`).
+  - **Parcial 5f (18/11): el bucle.** `run_core_turn` completo con
+    `CoreTurnServices` (todos los seams de F8 en un struct): preparación
+    (spec/budget/bind/bootstrap), bucle con reloj de pared 25 min, límite de
+    rondas, stall del launcher, fusibles de plan/inspección, compactación
+    mecánica+semántica, tool_choice, salvaguardas de visión/herramientas/
+    overflow, roundErrors y respuestas vacías, y el cierre por
+    `finish_and_end`. Además `bootstrap_file_task`/`bootstrap_inspect_task`,
+    `force_rewrite_corrupted_html` + seeds de lectura, y los diagnósticos de
+    error del motor (`user_facing_motor_error`, `looks_like_context_overflow`,
+    `parse_context_overflow`) en `model_limits.rs`. Nota de port: los seams
+    `&mut dyn` usan aliases con objeto `+ 'static` (la invarianza de
+    `Option<&mut dyn>` re-ligaba la vida del reborrow a la del struct entero y
+    cruzaba iteraciones del bucle).
+- **Guion F5 restante (tras 5f):**
   *Portado ya (además del lote de la mañana):* `parallel` (tabla de
   concurrencia + lote con hilos prestados), `approval` (gate por sesión R37,
   grants R75, auto-deny 10 min, toolNeedsUserConfirm), `plugin_tools` (registro
@@ -266,18 +302,22 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
   `ctx.Err()`; `apply_hide_window` en native_tools (la SysProcAttr de Go);
   `AgentPolicyStore::at_path` para tests; los callbacks del gate son
   `ApprovalHooks` (hooks + rulesets los conecta el orquestador).
-  **Pendiente (todo lo que queda pide el despacho de herramientas y el
-  proveedor, así que va con el orquestador F8):**
-  1. `agent_harness.go` (455), `agent_ptc.go` (232), `agent_bridge_tools.go`
-     (360), `agent_plugin_tools.go` (resto: esquema + despacho),
-     `agent_salvage_app.go` (60), `agent_reviewer_app.go` (65),
-     `agent_compact_semantic.go` (funciones App), `agent_web_search.go`
-     (red → F6 con httpGetLimited), `agent_exec_tools.go` (276 → con F7,
-     shell real windows-sys; sandbox_windows.go va con F7/F8).
-  2. `agent_core_turn.go` (767) + `agent_core_turn_runner.go` (765): el lazo,
-     con el trait `agentProviderAdapter` como seam; sus tests grandes
-     (agent_core_test.go, agent_brakes_*, e2e…).
-  3. Gates completos (workspace + tsc + vitest) → commit F5 cerrado → línea.
+  **Pendiente (tras 5f; lo que queda de F5):**
+  1. `agent_bridge_tools.go` (360) — `bridgeSessionFooter`, `remoteWorkshopFooter`,
+     `RemoteHost` completo y los despachos ssh/github (F8 junto con el taller
+     remoto; los pies del system los consume `build_native_agent_messages` vía
+     `remote_footer_text`/`bridge_footer`).
+  2. `agent_plugin_tools.go` (resto: esquema + despacho de plugins).
+  3. `agent_web_search.go` (red → F6 con httpGetLimited) y `agent_exec_tools.go`
+     (276 → F7, shell real windows-sys; `sandbox_windows.go` va con F7/F8).
+     `agent_ptc.go` executor (`execRunCodeTool`) va con F8: pide el despacho y
+     un runtime JS (candidato `boa_engine`).
+  4. El test e2e `TestV2WriteFileEndToEnd` (provider scriptado →
+     `run_core_turn`) y las baterías grandes (agent_core_test.go, agent_brakes_*,
+     e2e) — el lazo ya está portado, así que estos tests van ahora sí.
+  5. Gates completos (workspace + tsc + vitest, ambos ya en verde tras 5f:
+     304 tests estarus / 314 rules / 5 runtime; tsc limpio; vitest 396/396)
+     → commit F5 cerrado → línea.
   *Nota de port nueva:* `CoworkStore::with_session_mut` (mutación de una
   sesión + save, el patrón de persistSessionPlan); la fecha límite del plan
   viaja en MILISEGUNDOS (UnixMilli del Go) — un bug de segundos cazado por el
