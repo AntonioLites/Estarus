@@ -142,17 +142,15 @@ mod tests {
 
     #[test]
     fn test_agent_thinking_budget() {
-        let mut prof = AgentProfile::default();
-        prof.thought_level = "high".into();
-        assert_eq!(prof.thinking_budget(), 4096);
-        prof.thought_level = " medium ".into();
-        assert_eq!(prof.thinking_budget(), 2048);
-        prof.thought_level = "low".into();
-        assert_eq!(prof.thinking_budget(), 1024);
-        prof.thought_level = "off".into();
-        assert_eq!(prof.thinking_budget(), 0);
-        prof.thought_level = String::new();
-        assert_eq!(prof.thinking_budget(), 0);
+        let prof = |level: &str| AgentProfile {
+            thought_level: level.into(),
+            ..Default::default()
+        };
+        assert_eq!(prof("high").thinking_budget(), 4096);
+        assert_eq!(prof(" medium ").thinking_budget(), 2048);
+        assert_eq!(prof("low").thinking_budget(), 1024);
+        assert_eq!(prof("off").thinking_budget(), 0);
+        assert_eq!(prof("").thinking_budget(), 0);
     }
 
     #[test]

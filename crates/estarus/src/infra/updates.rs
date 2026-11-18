@@ -785,7 +785,7 @@ mod tests {
 
         // Firma de ceros non válida.
         let mut ceros = m.clone();
-        ceros.signature = base64_std(&vec![0u8; 64]);
+        ceros.signature = base64_std(&[0u8; 64]);
         assert!(!verify_update_manifest_signature(&ceros).unwrap());
     }
 

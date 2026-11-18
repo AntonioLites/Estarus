@@ -932,7 +932,7 @@ mod tests {
                 })
                 .collect();
         let filtered = apply_model_tool_config(&entry, &tools);
-        let names: Vec<String> = filtered.iter().map(|t| fn_name_of(t)).collect();
+        let names: Vec<String> = filtered.iter().map(fn_name_of).collect();
         assert!(names.contains(&"read_file".to_string()));
         assert!(names.contains(&"grep".to_string()));
         assert!(!names.contains(&"write_file".to_string()));

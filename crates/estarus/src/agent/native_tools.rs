@@ -915,7 +915,6 @@ pub fn unified_replace_diff(filename: &str, old_str: &str, new_str: &str) -> Str
 pub use estarus_rules::natives::tool_args_json_complete as args_json_complete;
 
 #[cfg(test)]
-
 mod tests {
     use super::*;
     use crate::agent::TextReplacement;

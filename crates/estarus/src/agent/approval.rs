@@ -507,7 +507,6 @@ mod tests {
     use super::*;
     use crate::agent::policy::{enforce_tool_policy, AgentPolicyStore};
     use crate::tests_support::{env_lock, temp_dir};
-    use std::sync::Mutex;
 
     fn gate() -> AgentApprovalGate {
         AgentApprovalGate::new()

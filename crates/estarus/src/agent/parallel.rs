@@ -135,7 +135,7 @@ mod tests {
     use estarus_rules::natives::{
         NATIVE_TOOL_APPLY_PATCH, NATIVE_TOOL_DELETE_PATH, NATIVE_TOOL_EDIT_FILE,
         NATIVE_TOOL_GIT_COMMIT, NATIVE_TOOL_RUN_CMD, NATIVE_TOOL_RUN_POWERSHELL,
-        NATIVE_TOOL_SUBAGENT, NATIVE_TOOL_TASK_START, NATIVE_TOOL_TODO_READ, NATIVE_TOOL_WEB_FETCH,
+        NATIVE_TOOL_TASK_START, NATIVE_TOOL_TODO_READ, NATIVE_TOOL_WEB_FETCH,
         NATIVE_TOOL_WEB_SEARCH, NATIVE_TOOL_WRITE_FILE,
     };
 
@@ -191,11 +191,7 @@ mod tests {
         let ok = vec![call("read_file"), call("grep")];
         assert!(batch_can_run_parallel(&ok, "autonomous", false));
         // Con menos de dos no vale la pena.
-        assert!(!batch_can_run_parallel(
-            &ok[..1].to_vec(),
-            "autonomous",
-            false
-        ));
+        assert!(!batch_can_run_parallel(&ok[..1], "autonomous", false));
         // Una mutante rompe el lote.
         let mutado = vec![call("read_file"), call("write_file")];
         assert!(!batch_can_run_parallel(&mutado, "autonomous", false));

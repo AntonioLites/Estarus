@@ -397,10 +397,7 @@ mod tests {
             assert_eq!(reg.len(), 2, "el nome bueu nun se da d'alta");
             let alpha = reg.get("alpha").unwrap();
             assert!(alpha.installed && alpha.name == "Alfa" && alpha.sha256 == "ab");
-            assert!(alpha
-                .install_path
-                .to_lowercase()
-                .contains(&format!("alpha").to_lowercase()));
+            assert!(alpha.install_path.to_lowercase().contains("alpha"));
             assert!(!reg.get("beta").unwrap().installed);
         }
         // El JSON corruptu nun reventa'l Start.
