@@ -176,23 +176,52 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
   `npx tsc --noEmit` llimpiu y `npx vitest run` **396/396**.
 
 
-- **F5 (17/11/2026) — EN CURSO (parciales 1/3 y 2/3 commiteados).** El agente es
-  la fase mayor: 42 ficheros `agent*.go` (≈15.600 lln. + ~13.000 de tests). El
-  paquete Go es único (`package estarus`); aquí `crates/estarus/src/agent/`. Los
-  métodos con estado de `App` quedan como funciones libres; el `context.Context`
-  de Go se sustituyó por el struct explícito `TurnContext` (identidad, spec,
-  modelo, raíz sembrada). **Portado ya (35 tests de agente en verde):**
-  `tool_contract`, `wire`, `edit_anchor`, `edit_fuzzy`, `messages_normalize`,
-  `policy` (AgentPolicyStore standalone; R19/R35 intactos), `profiles`,
-  `tool_steps` (needs_web_tool), `web_search` (partes puras), `compact` +
-  `compact_semantic` (umbrales LocalStudio/Pi, colapso anti-huérfanos),
-  `model_limits` (estimadores de wires/model_limits.go), `turn_context`
-  (`TurnContext` + `emit_turn_event` sobre el shim runtime) y `turn_state`
-  (rompe-firmas, rachas A2, shell budget). El `agent/turn_journal.rs` se descartó
-  como duplicado: el store de F3 ya porta todo el journal. **Puertas de los
-  parciales:** clippy -D warnings limpio, agente 35/35.
-- **Guion F5 restante (estado 17/11 cierre, tras 12 parciales commiteados —
-  117 tests de agente en verde, clippy -D warnings limpio):**
+- **F5 (18/11/2026) — EN CURSO (parciales 1/3, 2/3, 3a-3l y 4a-4d commiteados).**
+  El agente es la fase mayor: 42 ficheros `agent*.go` (≈15.600 lln. + ~13.000 de
+  tests). El paquete Go es único (`package estarus`); aquí
+  `crates/estarus/src/agent/`. Los métodos con estado de `App` quedan como
+  funciones libres; el `context.Context` de Go se sustituyó por el struct
+  explícito `TurnContext` (identidad, spec, modelo, raíz sembrada).
+  **Sesión 18/11 (parciales 4a-4d, 24 tests nuevos; 281 en estarus, 586 en el
+  workspace, clippy -D warnings limpio incl. --all-targets):**
+  - `harness.rs` ← `agent_harness.go`: `tool_batch_truncated`,
+    `fail_truncated_tool_call`, `continue_file_build_nudge`, el limpiador de
+    «Pensó» (prefijo/pegado camel/primera línea/tags, con las dos regex y las
+    dos listas blancas), `clip_thought_text`, `emit_thought_to_steps`,
+    `looks_like_canceled_turn/cancel_recap/tools_unsupported`,
+    `build_static_agent_messages` (system plegado con el pie de sesión ya
+    montado por el caller), `apply_vision_to_messages` + `extract_attached_image_paths`
+    + `vision_data_url` (chat_vision.go, con detector de mime por magic bytes),
+    `tool_preview` (del agent_policy.go, con coordenadas), la persistencia en
+    vivo (`persistable_tool_message`, `persist_cowork_live_tool_for`,
+    `persist_cowork_live_assistant_for`, `persistable_step_images`) y
+    `wait_agent_retry`. 11 tests. Bug de paridad cazado: `Path::extension()` de
+    Rust da la extensión SIN punto (el Go `filepath.Ext` la da CON punto).
+  - `ptc.rs` ← `agent_ptc.go` parte pura: topes (20.000 runes, 200 llamadas,
+    8 MB, 50 ms..120 s), `run_code_schema` verbatim, `ptc_tool_names` sobre la
+    lista del kit, `clamp_ptc_timeout`, `run_code_offered` (perfil
+    «confianza»). **El executor `execRunCodeTool` va con F8**: pide el
+    despacho de herramientas y un runtime JS (el `goja` de Go no tiene
+    equivalente std; candidato `boa_engine`).
+  - `salvage_app.rs` ← `agent_salvage_app.go`: `harness_apply_thought_chunk`
+    con el despacho como seam `ToolDispatch` (rama sin despacho = la
+    `a == nil` de Go: escritura directa). 3 tests.
+  - `reviewer_app.rs` ← `agent_reviewer_app.go`: `goal_reviewer_messages`
+    (prompt verbatim, cuerpo del archivo capado a 6000 runes turn2-0160) y
+    `run_goal_reviewer_with` con el provider como seam. 3 tests.
+  - `compact_semantic.rs` ampliado ← `agent_compact_semantic.go`:
+    `semantic_history_summary` (transcript capado a 8 KB, salida ≤1600 runes),
+    `semantic_history_summary_cached` (caché por turno con `compaction_span_key`
+    + evento `compaction` en la bitácora), `compactAgentTurnMessages` queda
+    como composición sobre `compact_agent_messages_for_spec_summarized`. 4
+    tests (incl. caída a mecánica y caché).
+  - Limpieza: avisos de clippy en tests (imports sin uso, `to_vec`/`format!`
+    redundantes, init con `Default::default()`); **clippy --all-targets
+    -D warnings limpio**. Mejora de paridad en `rules/partial.rs`:
+    `flex_re_first` ahora usa el regex literal del Go (no anclado a inicio de
+    línea en las formas de bloque) — cazado por el test del marcador legacy
+    `<!-- ESTARUS_CONTINUE -->` a mitad de línea.
+- **Guion F5 restante (tras 4d; el lazo es lo que queda):**
   *Portado ya (además del lote de la mañana):* `parallel` (tabla de
   concurrencia + lote con hilos prestados), `approval` (gate por sesión R37,
   grants R75, auto-deny 10 min, toolNeedsUserConfirm), `plugin_tools` (registro
