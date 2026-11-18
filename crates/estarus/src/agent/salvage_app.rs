@@ -13,10 +13,14 @@ use estarus_rules::types::{AgentToolStep, TaskSpec};
 
 /// El seam de despacho del orquestador: nombre de herramienta + args JSON →
 /// paso (el `executeNativeToolContext` de Go, con permisos, hooks y bitácora).
-pub type ToolDispatch<'a> = &'a mut dyn FnMut(&str, &str) -> AgentToolStep;
+pub type ToolDispatch<'a> = &'a mut (dyn FnMut(&str, &str) -> AgentToolStep + 'static);
 
 /// El seam de `forceRewriteCorruptedHTML` del orquestador (F8).
 pub type ForceRewriteSeam<'a> = &'a dyn Fn(&TaskSpec) -> Vec<AgentToolStep>;
+
+/// La variante con el contexto del turno (la que ata undo/aviso del App).
+pub type ForceRewriteCtxSeam<'a> =
+    &'a dyn Fn(&crate::agent::turn_context::TurnContext, &TaskSpec) -> Vec<AgentToolStep>;
 
 /// `harnessApplyThoughtChunk`.
 pub fn harness_apply_thought_chunk(
@@ -115,12 +119,17 @@ mod tests {
             ..Default::default()
         };
         let thought = "```javascript\nfunction setupMusic(){ audioCtx = new AudioContext(); }\nconst PENTA = [261.63, 293.66];\nfunction playNote(freq){ const osc = audioCtx.createOscillator(); osc.frequency.value = freq; }\n```";
-        let mut llamadas: Vec<(String, String)> = Vec::new();
+        let llamadas: std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>> =
+            std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let llamadas2 = llamadas.clone();
         let steps = harness_apply_thought_chunk(
             &spec,
             thought,
-            Some(&mut |name: &str, args: &str| {
-                llamadas.push((name.to_string(), args.to_string()));
+            Some(&mut move |name: &str, args: &str| {
+                llamadas2
+                    .lock()
+                    .unwrap()
+                    .push((name.to_string(), args.to_string()));
                 // El despacho escribe de verdad (el pipeline real: write_file).
                 let args_v: serde_json::Value = serde_json::from_str(args).unwrap();
                 let p = args_v["path"].as_str().unwrap();
@@ -134,8 +143,9 @@ mod tests {
                 }
             }),
         );
-        assert_eq!(llamadas.len(), 1);
-        assert_eq!(llamadas[0].0, NATIVE_TOOL_WRITE_FILE);
+        let registro = llamadas.lock().unwrap();
+        assert_eq!(registro.len(), 1);
+        assert_eq!(registro[0].0, NATIVE_TOOL_WRITE_FILE);
         assert_eq!(steps.len(), 1);
         assert!(steps[0].content.contains("Harness: trozo sacado de Pensó"));
         let raw = std::fs::read_to_string(&path).unwrap();

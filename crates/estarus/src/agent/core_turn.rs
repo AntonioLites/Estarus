@@ -16,7 +16,10 @@ use estarus_rules::task_spec::{
     last_html_path_from_history, looks_like_html_path, prompt_looks_like_html,
 };
 use estarus_rules::tool_parse::strip_tool_calls_from_content;
-use estarus_rules::types::{AgentToolStep, TaskKind, TaskSpec};
+use estarus_rules::types::{
+    AgentToolStep, TaskKind, TaskSpec, MAX_CONSECUTIVE_ERRORS, MAX_INSPECT_ROUNDS,
+    MAX_LAUNCHER_STALL_ROUNDS, MAX_PLAN_EXPLORE_ROUNDS,
+};
 use estarus_rules::types_chat::{
     ChatContentPart, ChatImageURL, ChatMessage, ChatToolsResult, CoworkMessage,
 };
@@ -164,20 +167,24 @@ pub fn final_recap(messages: &[ChatMessage], steps: &[AgentToolStep], spec: &Tas
 }
 
 /// El seam del proveedor para el resumen final (una llamada CompleteTools).
-pub type CompleteToolsSeam<'a> =
-    &'a mut dyn FnMut(&TurnContext, &str, &[ChatMessage]) -> Result<ChatToolsResult, String>;
+pub type CompleteToolsSeam<'a> = &'a mut (dyn FnMut(&TurnContext, &str, &[ChatMessage]) -> Result<ChatToolsResult, String>
+             + 'static);
+
+/// El proveedor como parámetro suelto (vida propia por llamada).
+pub type ProviderSeam<'a> = &'a mut (dyn super::provider_adapter::ProviderAdapter + 'static);
 
 /// `executeToolCallBatch`: el lote de llamadas ejecutado por el pipeline
 /// completo. Recibe (ctx, llamadas filtradas, herramientas de sesión, ruta de
 /// respaldo, saltar ejecución si el lote vino truncado, permiso).
-pub type ExecuteBatchSeam<'a> = &'a mut dyn FnMut(
+pub type ExecuteBatchSeam<'a> = &'a mut (dyn FnMut(
     &TurnContext,
     &[estarus_rules::types_chat::ChatToolCall],
     &[String],
     &str,
     bool,
     &str,
-) -> Vec<AgentToolStep>;
+) -> Vec<AgentToolStep>
+             + 'static);
 
 /// `requestFinalSummary` con el provider como seam: UNA llamada extra para
 /// que el modelo redacte el resumen final. Devuelve "" si la salida no
@@ -186,7 +193,7 @@ pub fn request_final_summary_with(
     ctx: &TurnContext,
     model: &str,
     messages: &[ChatMessage],
-    complete_tools: CompleteToolsSeam<'_>,
+    provider: ProviderSeam<'_>,
 ) -> String {
     if ctx.is_cancelled() || model.trim().is_empty() {
         return String::new();
@@ -203,7 +210,7 @@ Si tu texto no empieza con «Listo», el sistema lo reemplazará por un resumen 
         content: prompt.to_string(),
         ..Default::default()
     });
-    let Ok(result) = complete_tools(ctx, model, &with_prompt) else {
+    let Ok(result) = provider.complete_tools(ctx, model, &with_prompt, &[], 0.3, 0, "") else {
         return String::new();
     };
     // Truncamiento por deadline: si el turno se canceló a mitad, NO confiamos
@@ -851,7 +858,7 @@ pub fn filter_open_ai_tools(
 pub fn spanish_plan_with(
     ctx: &TurnContext,
     plan: estarus_rules::plan::PlanProposal,
-    complete_tools: CompleteToolsSeam<'_>,
+    provider: ProviderSeam<'_>,
 ) -> estarus_rules::plan::PlanProposal {
     use estarus_rules::chat_result::looks_primarily_english;
     use estarus_rules::plan::{extract_plan_from_content, plan_display_text};
@@ -874,7 +881,7 @@ pub fn spanish_plan_with(
             ..Default::default()
         },
     ];
-    let Ok(result) = complete_tools(ctx, "", &messages) else {
+    let Ok(result) = provider.complete_tools(ctx, "", &messages, &[], 0.2, 0, "") else {
         return plan;
     };
     let out = estarus_rules::tool_parse::strip_tool_calls_from_content(&result.content);
@@ -885,45 +892,21 @@ pub fn spanish_plan_with(
     extract_plan_from_content(&out)
 }
 
-/// Los servicios del `App` que consumen las ramas del runner. F8 conecta las
-/// closures a los stores reales; `none()` reproduce la rama sin App.
-pub struct RoundServices<'a> {
-    /// `agentProvider().CompleteTools` (spanishPlan, reviewer, resumen final).
-    pub complete_tools: CompleteToolsSeam<'a>,
-    /// `executeToolCallBatch` — el despacho real del lote de herramientas
-    /// (permisos → hooks → sandbox → contrato de salida → undo → bitácora).
-    /// Lo conecta el orquestador F8.
-    pub execute_batch: ExecuteBatchSeam<'a>,
-    /// ¿El modelo activo entiende imágenes (`modelVisionEnabled`)?
-    pub model_vision: bool,
-    /// Nombres de las herramientas de control del ordenador activas
-    /// (`computerUseToolNames`, derivadas de computerToolDefs).
-    pub computer_names: &'a [String],
-    /// El store de conversaciones (plan por sesión).
-    pub cowork: &'a crate::stores::cowork::CoworkStore,
-    /// El gate de aprobaciones del plan.
-    pub plan_gate: &'a super::plan::PlanApprovalGate,
-    /// La política del agente (bind del destino de archivo por sesión).
-    pub policy: &'a super::policy::AgentPolicyStore,
-    /// El presupuesto del turno (nota de mutaciones).
-    pub budget: &'a super::search_budget::SearchTurnBudget,
-    /// La persistencia de pasos en vivo (None = tests sin App).
-    pub persist: Option<&'a crate::stores::cowork::CoworkStore>,
-    /// `forceRewriteCorruptedHTML` (F8); None = no-op.
-    pub force_rewrite: Option<super::salvage_app::ForceRewriteSeam<'a>>,
-    /// El despacho de herramientas para el salvage de Pensó (F8); None =
-    /// la rama `a == nil` del Go (escritura directa).
-    pub dispatch: Option<super::salvage_app::ToolDispatch<'a>>,
-}
-
 /// `roundWithoutCalls`: la ronda cuyo resultado no trajo llamadas de
 /// herramienta. Clarify, propuesta de plan, cierre por TaskDone, goal
 /// reviewer, frenos de archivo abierto, rescates del harness y nudges.
-pub fn round_without_calls<'a>(
+#[allow(clippy::too_many_arguments)]
+pub fn round_without_calls(
     r: &mut CoreTurnRunner,
     result: &ChatToolsResult,
     _planning: bool,
-    services: &'a mut RoundServices<'a>,
+    provider: ProviderSeam<'_>,
+    cowork: &crate::stores::cowork::CoworkStore,
+    plan_gate: &super::plan::PlanApprovalGate,
+    persist: Option<&crate::stores::cowork::CoworkStore>,
+    dispatch: Option<super::salvage_app::ToolDispatch<'_>>,
+    force_rewrite: Option<super::salvage_app::ForceRewriteCtxSeam<'_>>,
+    #[allow(unused_variables)] computer_names: &[String],
 ) -> TurnOutcome {
     use estarus_rules::chat_result::{
         finalize_assistant_text, looks_like_asks_to_continue, looks_like_intent_to_start_work,
@@ -980,7 +963,7 @@ pub fn round_without_calls<'a>(
     // Plan mode: el modelo dejó de llamar herramientas → propuso el plan.
     if r.spec.plan_mode && !r.spec.plan_approved {
         let plan = extract_plan_from_content(&final_res.content);
-        let plan = spanish_plan_with(&r.ctx, plan, services.complete_tools);
+        let plan = spanish_plan_with(&r.ctx, plan, provider);
         let plan_step = AgentToolStep {
             name: "plan".to_string(),
             title: "Plan propuesto".to_string(),
@@ -989,19 +972,12 @@ pub fn round_without_calls<'a>(
         };
         r.steps.push(plan_step);
         let mut ultimo = r.steps.last_mut().unwrap().clone();
-        annotate_and_emit_tool_step(
-            &mut ultimo,
-            "plan",
-            "{}",
-            &r.ctx,
-            services.budget,
-            services.persist,
-        );
+        annotate_and_emit_tool_step(&mut ultimo, "plan", "{}", &r.ctx, &r.turn_budget, persist);
         *r.steps.last_mut().unwrap() = ultimo;
-        super::plan::persist_session_plan(services.cowork, &r.turn_goal.session_id, &plan, false);
+        super::plan::persist_session_plan(cowork, &r.turn_goal.session_id, &plan, false);
         let approved = super::plan::await_plan_approval(
-            services.plan_gate,
-            Some(services.cowork),
+            plan_gate,
+            Some(cowork),
             super::turn_context::can_emit_events(),
             &r.turn_goal.session_id,
             &r.turn_goal.turn_id,
@@ -1022,13 +998,13 @@ pub fn round_without_calls<'a>(
         };
         if !approved {
             // Rechazo no es un fallo: es una pausa interactiva.
-            super::plan::clear_pending_plan(services.cowork, &r.turn_goal.session_id);
+            super::plan::clear_pending_plan(cowork, &r.turn_goal.session_id);
             return turn_direct_out(
                 "Plan rechazado. Cuéntame qué ajustar o repite la petición.",
                 None,
             );
         }
-        super::plan::persist_session_plan(services.cowork, &r.turn_goal.session_id, &plan, true);
+        super::plan::persist_session_plan(cowork, &r.turn_goal.session_id, &plan, true);
         r.spec.plan_approved = true;
         r.spec.plan_text = plan.raw.trim().to_string();
         r.spec.goal_mode = true; // la ejecución del plan corre sin pausas
@@ -1067,7 +1043,8 @@ pub fn round_without_calls<'a>(
             &r.messages,
             &recap,
         );
-        let verdict_raw = (services.complete_tools)(&r.ctx, &r.model, &verdict_parsed);
+        let verdict_raw =
+            provider.complete_tools(&r.ctx, &r.model, &verdict_parsed, &[], 0.2, 0, "");
         let (verdict, ok) = match verdict_raw {
             Ok(content) => (parse_goal_reviewer_result(&content.content), true),
             Err(_) => (None, false),
@@ -1226,8 +1203,8 @@ pub fn round_without_calls<'a>(
     if !r.trust && st.empty_nudges >= 1 && r.spec.is_file_task() {
         ensure_canonical_html_target(&mut r.spec);
         r.ctx.task_spec = Some(r.spec.clone());
-        if let Some(force_rewrite) = services.force_rewrite {
-            let rewritten = force_rewrite(&r.spec);
+        if let Some(force_rewrite) = force_rewrite {
+            let rewritten = force_rewrite(&r.ctx, &r.spec);
             if !rewritten.is_empty() {
                 for paso in rewritten {
                     let nombre = paso.name.clone();
@@ -1238,8 +1215,8 @@ pub fn round_without_calls<'a>(
                         &nombre,
                         "{}",
                         &r.ctx,
-                        services.budget,
-                        services.persist,
+                        &r.turn_budget,
+                        persist,
                     );
                     *r.steps.last_mut().unwrap() = ultimo;
                     r.messages.push(ChatMessage {
@@ -1264,7 +1241,7 @@ pub fn round_without_calls<'a>(
         let patched = crate::agent::salvage_app::harness_apply_thought_chunk(
             &r.spec,
             &r.last_reasoning,
-            services.dispatch.as_deref_mut(),
+            dispatch,
         );
         if !patched.is_empty() {
             for paso in patched {
@@ -1276,8 +1253,8 @@ pub fn round_without_calls<'a>(
                     &nombre,
                     "{}",
                     &r.ctx,
-                    services.budget,
-                    services.persist,
+                    &r.turn_budget,
+                    persist,
                 );
                 *r.steps.last_mut().unwrap() = ultimo;
                 r.messages.push(ChatMessage {
@@ -1448,12 +1425,18 @@ pub fn restrict_after_alternating_nudge(tools: &[serde_json::Value]) -> Vec<serd
 /// es el seam `execute_batch` de F8), re-clasificación tras ask_user, frenos
 /// de truncamiento y de búsqueda, cierre por disco.
 #[allow(clippy::too_many_lines)]
-pub fn round_with_calls<'a>(
+#[allow(clippy::too_many_arguments)]
+pub fn round_with_calls(
     r: &mut CoreTurnRunner,
     result: &ChatToolsResult,
     calls: &[estarus_rules::types_chat::ChatToolCall],
     planning: bool,
-    services: &'a mut RoundServices<'a>,
+    #[allow(unused_variables)] provider: ProviderSeam<'_>,
+    execute_batch: ExecuteBatchSeam<'_>,
+    policy: &super::policy::AgentPolicyStore,
+    persist: Option<&crate::stores::cowork::CoworkStore>,
+    computer_names: &[String],
+    model_vision: bool,
 ) -> TurnOutcome {
     use super::native_tools::tool_fail;
     use super::tools::{TOOL_SHELL_CMD, TOOL_SHELL_POWERSHELL};
@@ -1549,8 +1532,8 @@ pub fn round_with_calls<'a>(
                     &name,
                     &args,
                     &r.ctx,
-                    services.budget,
-                    services.persist,
+                    &r.turn_budget,
+                    persist,
                 );
                 r.messages.push(ChatMessage {
                     role: "tool".to_string(),
@@ -1605,7 +1588,7 @@ pub fn round_with_calls<'a>(
             })
             .collect();
     } else {
-        batch = (services.execute_batch)(
+        batch = execute_batch(
             &r.ctx,
             &filtered,
             &r.tools.clone(),
@@ -1621,15 +1604,15 @@ pub fn round_with_calls<'a>(
     let fail_streak = st.note_identical_failures(&sig, super::turn_state::batch_all_failed(&batch));
     for (call, step) in filtered.iter().zip(batch.iter()) {
         let args = call.function.arguments.clone();
-        let vision = services.model_vision;
+        let vision = model_vision;
         r.steps.push(step.clone());
         annotate_and_emit_tool_step(
             r.steps.last_mut().unwrap(),
             &call.function.name,
             &args,
             &r.ctx,
-            services.budget,
-            services.persist,
+            &r.turn_budget,
+            persist,
         );
         r.messages.push(chat_tool_message_for(
             &call.function.name,
@@ -1720,7 +1703,7 @@ pub fn round_with_calls<'a>(
                 &r.spec,
             );
             r.turn_budget.arm(r.spec.is_file_task(), false);
-            let dest = services.policy.bind_turn_file_destination(
+            let dest = policy.bind_turn_file_destination(
                 &r.turn_goal.session_id,
                 &r.spec.display_prompt(),
                 &r.root,
@@ -1731,8 +1714,7 @@ pub fn round_with_calls<'a>(
             }
             // El filtro se calculó con el spec viejo: recomputar.
             if r.remote_turn.is_none() {
-                r.openai_tools =
-                    filter_open_ai_tools(&r.spec, &r.step_tools, services.computer_names);
+                r.openai_tools = filter_open_ai_tools(&r.spec, &r.step_tools, computer_names);
             }
         }
     }
@@ -1808,8 +1790,8 @@ pub fn round_with_calls<'a>(
                 "finalizar",
                 "{}",
                 &r.ctx,
-                services.budget,
-                services.persist,
+                &r.turn_budget,
+                persist,
             );
             *r.steps.last_mut().unwrap() = ultimo;
         }
@@ -1861,6 +1843,929 @@ pub fn round_with_calls<'a>(
 }
 
 // ---------------------------------------------------------------------------
+// Bootstrap del turno y rescates de arranque (agent_core_turn.go + fs_actions)
+// ---------------------------------------------------------------------------
+
+/// El despacho de UNA herramienta del pipeline completo (el
+/// `executeNativeToolContext` de Go): (ctx, nombre, argsJSON, sessionTools).
+/// Lo conecta el orquestador F8.
+pub type DispatchToolSeam<'a> =
+    &'a mut (dyn FnMut(&TurnContext, &str, &str, &[String]) -> AgentToolStep + 'static);
+
+/// `forceRewriteCorruptedHTML` (agent_fs_actions.go): el HTML corrupto se
+/// sobrescribe con un esqueleto limpio (voxel si el prompt lo pide) + el
+/// marcador CONTINUE. `undo` = `snapshotBeforeTool`; `notify` = el aviso UI
+/// (`emitAgentChanges`, F8).
+pub fn force_rewrite_corrupted_html(
+    ctx: &TurnContext,
+    spec: &TaskSpec,
+    undo: Option<&super::undo::AgentUndoStore>,
+    notify: Option<&dyn Fn()>,
+) -> Vec<AgentToolStep> {
+    use estarus_rules::natives::NATIVE_TOOL_WRITE_FILE;
+    use estarus_rules::partial::continue_marker_in;
+    let mut spec = spec.clone();
+    estarus_rules::task_spec::ensure_canonical_html_target(&mut spec);
+    let mut path = spec.target_file.trim().to_string();
+    if path.is_empty() {
+        path = estarus_rules::done::resolve_target_file(&spec, &[]);
+    }
+    if path.is_empty() || estarus_rules::task_spec::is_bare_desktop_index_html(&path) {
+        return Vec::new();
+    }
+    let Ok(raw) = std::fs::read(&path) else {
+        return Vec::new();
+    };
+    let content = String::from_utf8_lossy(&raw).to_string();
+    let lower = content.to_lowercase();
+    let mut corrupt = estarus_rules::fs_helpers::html_looks_agent_corrupted(&content);
+    if !corrupt {
+        // Stall recovery: volcados grandes de Three.js con restos de planeación.
+        corrupt = spec.kind == TaskKind::FileFix
+            && raw.len() > 5000
+            && (lower.contains("@@next@@")
+                || lower.contains("i'll write")
+                || lower.contains("<style>...</style>")
+                || lower.contains("// everything"));
+    }
+    if !corrupt {
+        return Vec::new();
+    }
+    let pl = spec.display_prompt().to_lowercase();
+    let mut body = super::fs_actions::html_generic_scaffold().to_string();
+    if super::fs_actions::wants_voxel_scaffold(&pl)
+        || lower.contains("pagoda")
+        || lower.contains("voxel")
+        || lower.contains("cerezo")
+    {
+        body = super::fs_actions::html_voxel_scaffold().to_string();
+    }
+    if continue_marker_in(&body).is_empty() {
+        body = format!(
+            "{}\n{}\n",
+            body.trim_end_matches(['\r', '\n']),
+            super::partial_write::marker_for_path(&path)
+        );
+    }
+    if let Some(undo) = undo {
+        undo.snapshot_before_tool(&ctx.identity.session_id, NATIVE_TOOL_WRITE_FILE, &[&path]);
+    }
+    if std::fs::write(&path, &body).is_err() {
+        return vec![AgentToolStep {
+            name: NATIVE_TOOL_WRITE_FILE.to_string(),
+            title: "Escribir archivo".to_string(),
+            content: format!("ERROR reescribiendo {path}: no se pudo escribir"),
+            ..Default::default()
+        }];
+    }
+    if let Some(notify) = notify {
+        notify();
+    }
+    let base = std::path::Path::new(&path)
+        .file_name()
+        .map(|b| b.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let paso = AgentToolStep {
+        name: NATIVE_TOOL_WRITE_FILE.to_string(),
+        title: "Escribir archivo".to_string(),
+        content: super::partial_write::append_build_followup(
+            &format!(
+                "HTML corrupto sobrescrito con esqueleto limpio ({} bytes).\nRuta: {}\nSigue con apply_patch.",
+                body.len(),
+                path
+            ),
+            &path,
+        ),
+        details: Some(super::native_tools::file_add_diff(&base, &body)),
+        preview: Some(base),
+        ..Default::default()
+    };
+    vec![paso]
+}
+
+/// `seedExistingFileReadAt`: carga el HTML en disco que el usuario pidió
+/// arreglar, para que el modelo no se atasque pidiendo «la salida de lectura».
+pub fn seed_existing_file_read_at(
+    ctx: &TurnContext,
+    path: &str,
+    steps: &[AgentToolStep],
+    session_tools: &[String],
+    dispatch: DispatchToolSeam<'_>,
+) -> Option<AgentToolStep> {
+    use estarus_rules::natives::NATIVE_TOOL_READ_FILE;
+    let path = path.trim();
+    if path.is_empty() || estarus_rules::task_spec::is_bare_desktop_index_html(path) {
+        return None;
+    }
+    if estarus_rules::fs_helpers::steps_already_have_successful_read(steps) {
+        return None;
+    }
+    if std::fs::metadata(path).is_err() {
+        return None;
+    }
+    let args = serde_json::json!({"path": path}).to_string();
+    let step = dispatch(ctx, NATIVE_TOOL_READ_FILE, &args, session_tools);
+    if step.content.trim().to_lowercase().starts_with("error") {
+        return None;
+    }
+    Some(step)
+}
+
+/// `seedExistingFileRead`: la variante que busca el HTML en la carpeta destino.
+pub fn seed_existing_file_read(
+    ctx: &TurnContext,
+    prompt: &str,
+    steps: &[AgentToolStep],
+    workspace_root: &str,
+    session_tools: &[String],
+    dispatch: DispatchToolSeam<'_>,
+) -> Option<AgentToolStep> {
+    let lower = prompt.trim().to_lowercase();
+    if !estarus_rules::fs_helpers::wants_modify_file(&lower)
+        || estarus_rules::fs_helpers::wants_create_file(&lower)
+    {
+        return None;
+    }
+    if estarus_rules::fs_helpers::steps_already_have_successful_read(steps) {
+        return None;
+    }
+    let root = workspace_root.trim();
+    let dest = estarus_rules::fs_helpers::resolve_create_destination(prompt, root);
+    // Nunca sembrar un Desktop\index.html pelado cuando la tarea nombró carpeta.
+    if estarus_rules::task_spec::is_bare_user_home_dir(&dest) {
+        return None;
+    }
+    let path = estarus_rules::fs_helpers::find_existing_html_in_dir(&dest);
+    if path.is_empty() || estarus_rules::task_spec::is_bare_desktop_index_html(&path) {
+        return None;
+    }
+    seed_existing_file_read_at(ctx, &path, steps, session_tools, dispatch)
+}
+
+/// `bootstrapInspectTask`: la lectura sembrada de la tarea de inspección.
+#[allow(clippy::too_many_arguments)]
+pub fn bootstrap_inspect_task(
+    ctx: &TurnContext,
+    spec: &TaskSpec,
+    session_tools: &[String],
+    mut steps: Vec<AgentToolStep>,
+    mut messages: Vec<ChatMessage>,
+    dispatch: DispatchToolSeam<'_>,
+    budget: &super::search_budget::SearchTurnBudget,
+    persist: Option<&crate::stores::cowork::CoworkStore>,
+) -> (Vec<AgentToolStep>, Vec<ChatMessage>) {
+    use estarus_rules::natives::NATIVE_TOOL_READ_FILE;
+    if estarus_rules::fs_helpers::steps_already_have_successful_read(&steps) {
+        return (steps, messages);
+    }
+    let path = spec.target_file.trim().to_string();
+    if path.is_empty() || !std::path::Path::new(&path).exists() {
+        return (steps, messages);
+    }
+    let args = format!(
+        "{{\"path\":\"{}\",\"mode\":\"review\"}}",
+        path.replace('"', "\\\"")
+    );
+    let step = dispatch(ctx, NATIVE_TOOL_READ_FILE, &args, session_tools);
+    steps.push(step.clone());
+    let mut ultimo = steps.last().unwrap().clone();
+    annotate_and_emit_tool_step(
+        &mut ultimo,
+        NATIVE_TOOL_READ_FILE,
+        &args,
+        ctx,
+        budget,
+        persist,
+    );
+    *steps.last_mut().unwrap() = ultimo;
+    // Rol user, no tool: esta lectura previa del harness NO tiene un tool_use
+    // del asistente que emparejar.
+    messages.push(ChatMessage {
+        role: "user".to_string(),
+        name: NATIVE_TOOL_READ_FILE.to_string(),
+        content: format!("[Lectura previa del harness de {path}]\n{}", step.content),
+        ..Default::default()
+    });
+    (steps, messages)
+}
+
+/// `bootstrapFileTask` — Hermes-style: ruta pegajosa + reescritura corrupta
+/// propiedad del harness. En modo confianza no siembra nada.
+#[allow(clippy::too_many_arguments)]
+pub fn bootstrap_file_task(
+    ctx: &TurnContext,
+    mut spec: TaskSpec,
+    mut steps: Vec<AgentToolStep>,
+    mut messages: Vec<ChatMessage>,
+    trust: bool,
+    session_tools: &[String],
+    workspace_root: &str,
+    dispatch: DispatchToolSeam<'_>,
+    undo: Option<&super::undo::AgentUndoStore>,
+    notify: Option<&dyn Fn()>,
+    budget: &super::search_budget::SearchTurnBudget,
+    persist: Option<&crate::stores::cowork::CoworkStore>,
+) -> (TaskSpec, Vec<AgentToolStep>, Vec<ChatMessage>) {
+    // Modo confianza: sin lecturas sembradas ni reescrituras del harness.
+    if trust {
+        return (spec, steps, messages);
+    }
+    macro_rules! append_tool {
+        ($step:expr, $args:expr) => {{
+            let args_json: &str = $args;
+            let paso: AgentToolStep = $step;
+            steps.push(paso.clone());
+            let mut ultimo = steps.last().unwrap().clone();
+            annotate_and_emit_tool_step(&mut ultimo, &paso.name, args_json, ctx, budget, persist);
+            *steps.last_mut().unwrap() = ultimo;
+            // Contexto del harness como user, sin tool_call_id huérfano.
+            messages.push(ChatMessage {
+                role: "user".to_string(),
+                name: paso.name.clone(),
+                content: format!(
+                    "[Acción previa del harness: {}]\n{}",
+                    paso.name, paso.content
+                ),
+                ..Default::default()
+            });
+        }};
+    }
+
+    if spec.kind == TaskKind::FileFix {
+        let rewritten = force_rewrite_corrupted_html(ctx, &spec, undo, notify);
+        if !rewritten.is_empty() {
+            for paso in rewritten {
+                append_tool!(paso, "{}");
+            }
+            if let Some(seeded) =
+                seed_existing_file_read_at(ctx, &spec.target_file, &steps, session_tools, dispatch)
+            {
+                append_tool!(seeded, "{\"path\":\"\"}");
+            }
+            let nudge = super::harness::continue_file_build_nudge(&steps);
+            messages.push(ChatMessage {
+                role: "user".to_string(),
+                content: nudge,
+                ..Default::default()
+            });
+            return (spec, steps, messages);
+        }
+
+        let seeded =
+            seed_existing_file_read_at(ctx, &spec.target_file, &steps, session_tools, dispatch)
+                .or_else(|| {
+                    let s = seed_existing_file_read(
+                        ctx,
+                        &spec.display_prompt(),
+                        &steps,
+                        workspace_root,
+                        session_tools,
+                        dispatch,
+                    )?;
+                    // Que un Desktop\index.html pelado no pise la ruta pegajosa.
+                    let p =
+                        estarus_rules::runtime_helpers::extract_path_from_tool_content(&s.content);
+                    if !p.is_empty() && !estarus_rules::task_spec::is_bare_desktop_index_html(&p) {
+                        let folder = estarus_rules::fs_helpers::extract_folder_name(
+                            &spec.display_prompt(),
+                            &spec.display_prompt().to_lowercase(),
+                        );
+                        if folder.is_empty() || p.to_lowercase().contains(&folder.to_lowercase()) {
+                            spec.target_file = p;
+                        }
+                    }
+                    Some(s)
+                });
+        if let Some(seeded) = seeded {
+            append_tool!(seeded, "{\"path\":\"\"}");
+            let content = steps.last().map(|s| s.content.clone()).unwrap_or_default();
+            if estarus_rules::fs_helpers::html_looks_agent_corrupted(&content) {
+                let rewritten = force_rewrite_corrupted_html(ctx, &spec, undo, notify);
+                if !rewritten.is_empty() {
+                    for paso in rewritten {
+                        append_tool!(paso, "{}");
+                    }
+                    let nudge = super::harness::continue_file_build_nudge(&steps);
+                    messages.push(ChatMessage {
+                        role: "user".to_string(),
+                        content: nudge,
+                        ..Default::default()
+                    });
+                    return (spec, steps, messages);
+                }
+                messages.push(ChatMessage {
+                    role: "user".to_string(),
+                    content: estarus_rules::runtime_helpers::corrupt_rewrite_nudge(&spec),
+                    ..Default::default()
+                });
+                return (spec, steps, messages);
+            }
+        }
+    }
+
+    let planning = spec.plan_mode && !spec.plan_approved;
+    let nudge = start_work_nudge(&spec, planning);
+    messages.push(ChatMessage {
+        role: "user".to_string(),
+        content: nudge,
+        ..Default::default()
+    });
+    (spec, steps, messages)
+}
+
+// ---------------------------------------------------------------------------
+// runEstarusCoreTurn: preparación + bucle (agent_core_turn.go)
+// ---------------------------------------------------------------------------
+
+/// Todos los servicios del `App` que consume el lazo. El orquestador F8 los
+/// construye una vez por turno: el proveedor (F6), el despacho de herramientas
+/// (permisos→hooks→sandbox→contrato→undo→bitácora) y los stores de F3.
+pub struct CoreTurnServices<'a> {
+    /// `agentProvider()` — el seam del proveedor (F6 lo implementa).
+    pub provider: ProviderSeam<'a>,
+    /// `executeToolCallBatch` (despacho del lote).
+    pub execute_batch: ExecuteBatchSeam<'a>,
+    /// `executeNativeToolContext` (despacho de UNA herramienta para bootstrap).
+    pub dispatch_tool: DispatchToolSeam<'a>,
+    /// El despacho para el salvage de Pensó (`harnessApplyThoughtChunk`).
+    pub dispatch_salvage: Option<super::salvage_app::ToolDispatch<'a>>,
+    pub cowork: &'a crate::stores::cowork::CoworkStore,
+    pub policy: &'a super::policy::AgentPolicyStore,
+    pub plan_gate: &'a super::plan::PlanApprovalGate,
+    pub undo: Option<&'a super::undo::AgentUndoStore>,
+    /// `workspaceRootForSessionID`.
+    pub workspace_root_for_session: &'a dyn Fn(&str) -> String,
+    /// La superficie OpenAI ya montada (`openaiToolsForSession`).
+    pub step_tools: Vec<serde_json::Value>,
+    /// Los nombres de las herramientas de control del ordenador activas.
+    pub computer_names: &'a [String],
+    /// `modelVisionEnabled`.
+    pub model_vision: bool,
+    /// `modelContextWindow`.
+    pub ctx_window: i32,
+    /// `agentRoundLimit` (perfil o maxAgentRounds).
+    pub round_limit: i32,
+    /// `coreProfileTrustMode`.
+    pub trust: bool,
+    /// `runCodeOffered`.
+    pub run_code_offered: bool,
+    /// El interruptor maestro del control del ordenador.
+    pub computer_use_on: bool,
+    /// La sección «### Skills» ya montada.
+    pub skills_block: String,
+    /// El bloque de instrucciones del usuario ya montado.
+    pub instructions_block: String,
+    /// El pie de puentes ya montado (`bridgeSessionFooter`, F8).
+    pub bridge_footer: String,
+    /// El pie del taller remoto ya montado (None = turno local).
+    pub remote_footer_text: Option<String>,
+    /// El data dir de la bitácora.
+    pub data_dir: String,
+    /// Cierres del finish (stores reales de F8; None = sin App).
+    pub finalize_todos: Option<&'a dyn Fn()>,
+    pub reset_plan: Option<&'a dyn Fn()>,
+    pub write_transcript: Option<&'a dyn Fn(&str)>,
+    pub emit_final: Option<&'a dyn Fn(&str)>,
+    /// El aviso UI tras mutaciones del harness (`emitAgentChanges`, F8).
+    pub notify_changes: Option<&'a dyn Fn()>,
+    /// `forceRewriteCorruptedHTML` con los servicios ya atados (undo + aviso).
+    pub force_rewrite: Option<super::salvage_app::ForceRewriteCtxSeam<'a>>,
+}
+
+/// El resultado del turno (el `(content, stop, steps, err)` de Go).
+pub type CoreTurnResult = FinishedTurn;
+
+/// `finishTurn` + el cierre de la política del turno, en un solo punto para
+/// que el reborrow del proveedor quede acotado.
+fn finish_and_end(
+    r: &mut CoreTurnRunner,
+    services: &mut CoreTurnServices<'_>,
+    sid: &str,
+    content: &str,
+    stop: &str,
+    done: bool,
+) -> CoreTurnResult {
+    let mut fs = FinishServices {
+        finalize_todos: services.finalize_todos,
+        reset_plan: services.reset_plan,
+        provider: &mut *services.provider,
+        write_transcript: services.write_transcript,
+        emit_final: services.emit_final,
+    };
+    let out = finish_turn(r, content, stop, done, &mut fs);
+    services.policy.end_turn(sid, &r.ctx.identity.turn_id);
+    out
+}
+
+/// `runEstarusCoreTurn` — el lazo de turno de EstarusCore: herramientas
+/// observables, cancelación interrumpible, política de archivos y parada
+/// honesta con errores reales.
+#[allow(clippy::too_many_arguments)]
+pub fn run_core_turn(
+    services: &mut CoreTurnServices<'_>,
+    model: &str,
+    prompt: &str,
+    history: &[CoworkMessage],
+    tools: &[String],
+    permission: &str,
+    pre_steps: &[AgentToolStep],
+    turn_goal: estarus_rules::types::AgentTurnOptions,
+) -> CoreTurnResult {
+    let mut r = CoreTurnRunner {
+        model: model.to_string(),
+        prompt: prompt.to_string(),
+        history: history.to_vec(),
+        tools: tools.to_vec(),
+        permission: permission.to_string(),
+        turn_goal: turn_goal.clone(),
+        steps: pre_steps.to_vec(),
+        ..Default::default()
+    };
+    // La carpeta del turno es la de SU conversación: sin elección no hay
+    // carpeta y nunca se hereda la de otro chat.
+    let mut sid = r.ctx.identity.session_id.clone();
+    if sid.is_empty() {
+        sid = turn_goal.session_id.clone();
+    }
+    r.root = (services.workspace_root_for_session)(&sid);
+    let sid_final = if r.ctx.identity.session_id.is_empty() {
+        sid.clone()
+    } else {
+        r.ctx.identity.session_id.clone()
+    };
+    services
+        .policy
+        .begin_turn(&sid_final, &r.ctx.identity.turn_id, permission, &r.root);
+
+    r.spec = estarus_rules::task_spec::infer_task_spec(prompt, history, &r.root);
+    estarus_rules::goal::apply_goal_to_spec(&mut r.spec, &turn_goal);
+    estarus_rules::goal::apply_plan_to_spec(&mut r.spec, &turn_goal);
+    crate::stores::turn_journal::update_turn_journal_spec_session(
+        &turn_goal.session_id,
+        &turn_goal.turn_id,
+        &r.spec,
+    );
+    r.ctx.task_spec = Some(r.spec.clone());
+    r.ctx.agent_model = Some(model.to_string());
+    r.turn_budget
+        .arm(r.spec.is_inspect_task(), r.spec.is_inspect_task());
+    if !r.spec.is_inspect_task() {
+        r.turn_budget.arm(r.spec.is_file_task(), false);
+    }
+    let dest =
+        services
+            .policy
+            .bind_turn_file_destination(&sid_final, &r.spec.display_prompt(), &r.root);
+    if !dest.is_empty() {
+        r.root = dest;
+    }
+    // R35 anti-regresión: la raíz del turno sembrada en el contexto.
+    r.ctx.turn_root = Some(r.root.clone());
+
+    // Perfil del motor: confianza = apenas interviene; red = redes de rescate.
+    r.trust = services.trust;
+    r.step_tools = services.step_tools.clone();
+    r.remote_turn = services
+        .remote_footer_text
+        .as_ref()
+        .map(|_| RemoteTurnFooter::default());
+    r.openai_tools = r.step_tools.clone();
+    if r.remote_turn.is_none() {
+        r.openai_tools = filter_open_ai_tools(&r.spec, &r.step_tools, services.computer_names);
+    }
+    // En fase de plan una lista vacía de herramientas es válida; los demás
+    // tipos de tarea exigen al menos una.
+    if r.openai_tools.is_empty()
+        && r.remote_turn.is_none()
+        && !(r.spec.plan_mode && !r.spec.plan_approved)
+    {
+        services
+            .policy
+            .end_turn(&sid_final, &r.ctx.identity.turn_id);
+        return CoreTurnResult {
+            err: Some("no hay herramientas nativas disponibles".to_string()),
+            steps: r.steps,
+            ..Default::default()
+        };
+    }
+
+    r.messages = build_native_agent_messages(
+        model,
+        prompt,
+        history,
+        permission,
+        pre_steps,
+        &r.spec,
+        services.remote_footer_text.as_deref(),
+        &r.root,
+        &services.bridge_footer,
+        &services.skills_block,
+        services.computer_use_on,
+        &services.instructions_block,
+        services.run_code_offered,
+    );
+    r.ctx_win = services.ctx_window;
+    if r.spec.is_inspect_task() {
+        r.spec.inspect_read_token_budget = super::native_tools::inspection_read_token_budget(
+            r.ctx_win,
+            super::model_limits::estimate_messages_tokens(&r.messages),
+        );
+        r.ctx.task_spec = Some(r.spec.clone());
+    }
+
+    for msg in history.iter().rev() {
+        if msg.role == "assistant" && !msg.content.trim().is_empty() {
+            r.last_assistant = msg.content.clone();
+            break;
+        }
+    }
+
+    // Clarify: respuesta del contexto previo, sin reinicio del harness.
+    if r.spec.kind == TaskKind::Clarify {
+        let prior = estarus_rules::turn_intent::prior_tool_context_from_history(history);
+        let mut nudge =
+            "El usuario pregunta sobre el turno anterior. Responde en español a SU pregunta \
+con hechos concretos. NO retomes el arreglo del archivo. No llames herramientas \
+salvo que pida continuar el arreglo."
+                .to_string();
+        if !prior.trim().is_empty() {
+            nudge.push_str(&format!("\n\nContexto de acciones previas:\n{prior}"));
+        }
+        r.messages.push(ChatMessage {
+            role: "user".to_string(),
+            content: nudge,
+            ..Default::default()
+        });
+    } else if r.spec.is_file_task() {
+        estarus_rules::task_spec::ensure_canonical_html_target(&mut r.spec);
+        crate::stores::turn_journal::update_turn_journal_spec_session(
+            &turn_goal.session_id,
+            &turn_goal.turn_id,
+            &r.spec,
+        );
+        r.ctx.task_spec = Some(r.spec.clone());
+        let dest = services.policy.bind_turn_file_destination(
+            &sid_final,
+            &r.spec.display_prompt(),
+            &r.root,
+        );
+        if !dest.is_empty() {
+            r.root = dest;
+            r.ctx.turn_root = Some(r.root.clone());
+        }
+        let (spec2, steps2, msgs2) = bootstrap_file_task(
+            &r.ctx,
+            r.spec.clone(),
+            r.steps.clone(),
+            r.messages.clone(),
+            r.trust,
+            tools,
+            &r.root,
+            services.dispatch_tool,
+            services.undo,
+            services.notify_changes,
+            &r.turn_budget,
+            Some(services.cowork),
+        );
+        r.spec = spec2;
+        r.steps = steps2;
+        r.messages = msgs2;
+        r.ctx.task_spec = Some(r.spec.clone());
+        crate::stores::turn_journal::update_turn_journal_spec_session(
+            &turn_goal.session_id,
+            &turn_goal.turn_id,
+            &r.spec,
+        );
+    } else if r.spec.is_inspect_task() {
+        let (steps2, msgs2) = bootstrap_inspect_task(
+            &r.ctx,
+            &r.spec,
+            tools,
+            r.steps.clone(),
+            r.messages.clone(),
+            services.dispatch_tool,
+            &r.turn_budget,
+            Some(services.cowork),
+        );
+        r.steps = steps2;
+        r.messages = msgs2;
+        let mut nudge = "Tarea de inspección de solo lectura. Da una opinión concreta en español. \
+No edites archivos. No repitas lecturas ni búsquedas; usa como máximo una búsqueda adicional si falta un dato esencial."
+            .to_string();
+        if estarus_rules::fs_helpers::steps_already_have_successful_read(&r.steps) {
+            nudge.push_str(" El contenido necesario ya está en el resultado de Leer archivo: responde sin más herramientas salvo necesidad real.");
+        }
+        r.messages.push(ChatMessage {
+            role: "user".to_string(),
+            content: nudge,
+            ..Default::default()
+        });
+    }
+
+    let turn_start = std::time::Instant::now();
+    let mut rounds = 0i32;
+    loop {
+        rounds += 1;
+        // Reloj de pared del turno: nunca horas (falla real del 29/09).
+        let wall = turn_start.elapsed().as_millis() as u64;
+        if wall > TURN_WALL_CLOCK_MS {
+            let ms = format!("{} minutos", TURN_WALL_CLOCK_MS / 60_000);
+            return finish_and_end(
+                &mut r,
+                services,
+                &sid_final,
+                "",
+                &format!("El turno superó {ms} de trabajo continuo y se detuvo con lo hecho guardado. Envía «continúa» para seguir donde quedó."),
+                false,
+            );
+        }
+        if rounds > services.round_limit {
+            // El disco es la verdad: el tope de rondas sobre un trabajo ya
+            // completo cierra DONE con el resumen, no «failed».
+            let planning_now = r.spec.plan_mode && !r.spec.plan_approved;
+            if !planning_now && estarus_rules::done::task_done(&r.spec, &r.steps) {
+                let recap = final_recap(&r.messages, &r.steps, &r.spec);
+                return finish_and_end(&mut r, services, &sid_final, &recap, "done", true);
+            }
+            return finish_and_end(
+                &mut r,
+                services,
+                &sid_final,
+                "",
+                "Se alcanzó el límite de seguridad de rondas sin completar la tarea.",
+                false,
+            );
+        }
+        // Durante la fase de plan el freno de stall no dispara.
+        let planning = r.spec.plan_mode && !r.spec.plan_approved;
+        if rounds > MAX_LAUNCHER_STALL_ROUNDS && r.spec.is_file_task() && !planning {
+            let path = estarus_rules::done::resolve_target_file(&r.spec, &r.steps);
+            if !path.is_empty()
+                && (estarus_rules::salvage::enhance_goals_missing(&r.spec, &path)
+                    || estarus_rules::salvage::mutation_substance_missing(&r.spec, &r.steps, &path))
+            {
+                let mut stop = "Tras muchos intentos el objetivo sigue sin cumplirse en disco. Puedes enviar «continúa» para reintentar.".to_string();
+                let reason = estarus_rules::goal::goal_missing_reason(&r.spec, &path);
+                if !reason.is_empty() {
+                    stop.push_str(&format!(" Falta: {reason}."));
+                }
+                return finish_and_end(&mut r, services, &sid_final, "", &stop, false);
+            }
+        }
+        if r.ctx.is_cancelled() {
+            super::harness::retract_streamed_assistant(&r.ctx);
+            services
+                .policy
+                .end_turn(&sid_final, &r.ctx.identity.turn_id);
+            return CoreTurnResult {
+                err: Some("generación detenida".to_string()),
+                steps: r.steps,
+                ..Default::default()
+            };
+        }
+
+        let (new_steps, cerrado) =
+            crate::agent::finalize::finalize_closed_artifact(&r.spec, &r.steps);
+        if cerrado {
+            r.steps = new_steps;
+            if r.steps.last().map(|s| s.name.as_str()) == Some("finalizar") {
+                let mut ultimo = r.steps.last().unwrap().clone();
+                annotate_and_emit_tool_step(
+                    &mut ultimo,
+                    "finalizar",
+                    "{}",
+                    &r.ctx,
+                    &r.turn_budget,
+                    Some(services.cowork),
+                );
+                *r.steps.last_mut().unwrap() = ultimo;
+            }
+        }
+
+        // En fase de plan el turno NO está listo por «archivo ya completo».
+        if !planning && estarus_rules::done::task_done(&r.spec, &r.steps) {
+            let recap = final_recap(&r.messages, &r.steps, &r.spec);
+            return finish_and_end(&mut r, services, &sid_final, &recap, "done", true);
+        }
+
+        // Compactación mecánica y, si la presión persiste, resumen semántico.
+        {
+            let ctx_clone = r.ctx.clone();
+            let data_dir = services.data_dir.clone();
+            let model_owned = r.model.clone();
+            let mut state = std::mem::take(&mut r.st);
+            let provider = &mut *services.provider;
+            let out = super::compact::compact_agent_messages_for_spec_summarized(
+                &r.messages,
+                r.ctx_win,
+                &r.spec,
+                &mut |dropped: &[ChatMessage]| {
+                    super::compact_semantic::semantic_history_summary_cached(
+                        &ctx_clone,
+                        dropped,
+                        Some(&mut state),
+                        &data_dir,
+                        &model_owned,
+                        &mut |prompt: &[ChatMessage]| {
+                            provider
+                                .complete(&ctx_clone, &model_owned, prompt, 0.2, 320)
+                                .ok()
+                                .map(|res| res.content)
+                        },
+                    )
+                },
+            );
+            r.st = state;
+            r.messages = out;
+        }
+        r.messages = super::messages_normalize::normalize_chat_messages_for_provider(&r.messages);
+
+        let need_tools = r.spec.is_file_task()
+            && !planning
+            && !estarus_rules::done::task_done(&r.spec, &r.steps)
+            && r.spec.kind != TaskKind::Clarify;
+        let tool_choice = r.st.tool_choice_for_round(need_tools, r.trust);
+        let mut round_tools = r.turn_budget.tools_for_agent_round(&r.openai_tools);
+        // Modo plan pre-aprobación: la exploración readonly tiene un límite.
+        if planning {
+            r.st.plan_explore_rounds += 1;
+            if r.st.plan_explore_rounds >= MAX_PLAN_EXPLORE_ROUNDS {
+                round_tools = Vec::new();
+                if !r.st.plan_explore_nudge_sent {
+                    r.st.plan_explore_nudge_sent = true;
+                    r.messages.push(ChatMessage {
+                        role: "user".to_string(),
+                        content: "Exploración suficiente. Propone ahora el plan en español, completo y concreto (objetivo, pasos y archivos). No llames más herramientas.".to_string(),
+                        ..Default::default()
+                    });
+                }
+            }
+        }
+        if r.spec.is_inspect_task() {
+            r.st.inspect_rounds += 1;
+            if r.st.inspect_rounds >= MAX_INSPECT_ROUNDS || r.turn_budget.inspection_exhausted() {
+                round_tools = Vec::new();
+                r.st.disable_think = true;
+                if !r.st.inspect_final_nudge_sent {
+                    r.messages.push(ChatMessage {
+                        role: "user".to_string(),
+                        content: "Responde ahora con tu valoración final en español. No llames más herramientas.".to_string(),
+                        ..Default::default()
+                    });
+                    r.st.inspect_final_nudge_sent = true;
+                }
+            }
+        }
+
+        let think_budget = 0;
+        // El timeout de la ronda (10 min) lo aplica el proveedor (F6).
+        let result = services.provider.complete_tools(
+            &r.ctx,
+            &r.model,
+            &r.messages,
+            &round_tools,
+            0.3,
+            think_budget,
+            &tool_choice,
+        );
+        let result = match result {
+            Ok(res) => res,
+            Err(err) => {
+                if r.ctx.is_cancelled() || super::harness::looks_like_canceled_turn(&err) {
+                    super::harness::retract_streamed_assistant(&r.ctx);
+                    services
+                        .policy
+                        .end_turn(&sid_final, &r.ctx.identity.turn_id);
+                    return CoreTurnResult {
+                        err: Some("generación detenida".to_string()),
+                        steps: r.steps,
+                        ..Default::default()
+                    };
+                }
+                if r.ctx.is_cancelled() {
+                    continue;
+                }
+                // Salvaguarda de visión: reintenta la ronda sin imágenes.
+                if looks_like_image_rejection(&err) && strip_images_from_messages(&mut r.messages) {
+                    super::harness::emit_chat_status(&r.ctx, "Reintentando sin imágenes…");
+                    continue;
+                }
+                // Salvaguarda de herramientas (LM Studio sin function-calling).
+                if super::harness::looks_like_tools_unsupported(&err)
+                    && !r.st.tools_unsupported_tried
+                {
+                    r.st.tools_unsupported_tried = true;
+                    super::harness::emit_chat_status(
+                        &r.ctx,
+                        "Reintentando sin exigir herramientas…",
+                    );
+                    continue;
+                }
+                r.st.round_errors += 1;
+                let last_motor_err = super::model_limits::user_facing_motor_error(&err);
+                if super::model_limits::looks_like_context_overflow(&err) {
+                    r.messages =
+                        super::compact::force_compact_agent_messages_for_spec(&r.messages, &r.spec);
+                }
+                if r.st.round_errors >= MAX_CONSECUTIVE_ERRORS {
+                    if r.spec.kind == TaskKind::Clarify {
+                        let recap = clarify_after_motor_fail(&r.history, &last_motor_err);
+                        return finish_and_end(
+                            &mut r, services, &sid_final, &recap, "clarify", true,
+                        );
+                    }
+                    let stop = format!("El motor falló varias veces seguidas: {last_motor_err}");
+                    let honesto =
+                        estarus_rules::done::honest_stop_message(&r.spec, &r.steps, &stop);
+                    return finish_and_end(&mut r, services, &sid_final, &honesto, "failed", false);
+                }
+                super::harness::emit_chat_status(&r.ctx, "Reintentando…");
+                super::harness::wait_agent_retry(&r.ctx.cancelled);
+                continue;
+            }
+        };
+        // v0.1.94: una respuesta 200 con SSE vacío va igual que un error.
+        if estarus_rules::reviewer::looks_like_empty_motor_report(&result) {
+            r.st.round_errors += 1;
+            if r.st.round_errors >= MAX_CONSECUTIVE_ERRORS {
+                let honesto = estarus_rules::done::honest_stop_message(&r.spec, &r.steps, "El motor está devolviendo respuestas vacías. Espera unos segundos y envía «continúa», o prueba con otro modelo.");
+                return finish_and_end(&mut r, services, &sid_final, &honesto, "failed", false);
+            }
+            super::harness::emit_chat_status(&r.ctx, "Respuesta vacía del motor, reintentando…");
+            super::harness::wait_agent_retry(&r.ctx.cancelled);
+            continue;
+        }
+        r.st.round_errors = 0;
+
+        if !result.reasoning.is_empty() {
+            r.last_reasoning = result.reasoning.clone();
+            super::harness::emit_thought_to_steps(&mut r.steps, &result.reasoning);
+        }
+
+        let mut calls = result.tool_calls.clone();
+        if calls.is_empty() {
+            calls = estarus_rules::tool_parse::parse_tool_calls_from_content(&result.content);
+        }
+        if calls.is_empty() && !result.reasoning.is_empty() {
+            calls = estarus_rules::tool_parse::parse_tool_calls_from_content(&result.reasoning);
+        }
+
+        let outcome = if calls.is_empty() {
+            round_without_calls(
+                &mut r,
+                &result,
+                planning,
+                &mut *services.provider,
+                services.cowork,
+                services.plan_gate,
+                Some(services.cowork),
+                services.dispatch_salvage.as_deref_mut(),
+                services.force_rewrite,
+                services.computer_names,
+            )
+        } else {
+            round_with_calls(
+                &mut r,
+                &result,
+                &calls,
+                planning,
+                &mut *services.provider,
+                &mut *services.execute_batch,
+                services.policy,
+                Some(services.cowork),
+                services.computer_names,
+                services.model_vision,
+            )
+        };
+        // apply ejecuta la decisión de la rama contra el bucle.
+        match outcome.kind {
+            TurnOutcomeKind::Continue => {}
+            TurnOutcomeKind::Finish => {
+                return finish_and_end(
+                    &mut r,
+                    services,
+                    &sid_final,
+                    &outcome.content,
+                    &outcome.stop,
+                    outcome.done,
+                );
+            }
+            TurnOutcomeKind::Direct => {
+                services
+                    .policy
+                    .end_turn(&sid_final, &r.ctx.identity.turn_id);
+                return CoreTurnResult {
+                    content: outcome.content,
+                    steps: r.steps,
+                    err: outcome.err,
+                    ..Default::default()
+                };
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // El cierre del turno: finishTurn (agent_core_turn_runner.go)
 // ---------------------------------------------------------------------------
 
@@ -1869,7 +2774,7 @@ pub fn round_with_calls<'a>(
 pub fn translate_user_recap_if_english_with(
     ctx: &TurnContext,
     text: &str,
-    complete_tools: CompleteToolsSeam<'_>,
+    provider: ProviderSeam<'_>,
 ) -> String {
     let text = text.trim();
     if text.is_empty() || !estarus_rules::chat_result::looks_primarily_english(text) {
@@ -1890,7 +2795,7 @@ pub fn translate_user_recap_if_english_with(
             ..Default::default()
         },
     ];
-    let Ok(result) = complete_tools(ctx, "", &messages) else {
+    let Ok(result) = provider.complete_tools(ctx, "", &messages, &[], 0.2, 0, "") else {
         return text.to_string();
     };
     let out = strip_tool_calls_from_content(&result.content);
@@ -1908,9 +2813,9 @@ pub struct FinishServices<'a> {
     pub finalize_todos: Option<&'a dyn Fn()>,
     /// `resetPlanAfterCompletion` (plan aprobado y terminado → sin plan).
     pub reset_plan: Option<&'a dyn Fn()>,
-    /// `requestFinalSummary`/`translateUserRecapIfEnglish` comparten el seam
-    /// del proveedor (`agentProvider().CompleteTools`).
-    pub complete_tools: CompleteToolsSeam<'a>,
+    /// El proveedor del turno (`agentProvider()`) para el resumen final y la
+    /// traducción del recap.
+    pub provider: ProviderSeam<'a>,
     /// `writeTurnTranscript` (la carpeta de logs).
     pub write_transcript: Option<&'a dyn Fn(&str)>,
     /// `emitFinalAssistantFor` — persistencia + `ai:chat-done`.
@@ -1918,12 +2823,13 @@ pub struct FinishServices<'a> {
 }
 
 impl<'a> FinishServices<'a> {
-    /// Sin servicios (rama `a == nil` de los tests de Go).
-    pub fn none(complete_tools: CompleteToolsSeam<'a>) -> Self {
+    /// Sin servicios (rama `a == nil` de los tests de Go): el proveedor que
+    /// pica el caller.
+    pub fn none(provider: ProviderSeam<'a>) -> Self {
         Self {
             finalize_todos: None,
             reset_plan: None,
-            complete_tools,
+            provider,
             write_transcript: None,
             emit_final: None,
         }
@@ -2025,8 +2931,7 @@ pub fn finish_turn(
         && estarus_rules::turn_intent::steps_contain_successful_file_mutation(&steps)
         && !estarus_rules::chat_result::looks_like_final_summary(&content)
     {
-        let recap =
-            request_final_summary_with(&r.ctx, &r.model, &r.messages, services.complete_tools);
+        let recap = request_final_summary_with(&r.ctx, &r.model, &r.messages, services.provider);
         if !recap.is_empty() {
             content = recap;
         } else if done {
@@ -2044,7 +2949,7 @@ pub fn finish_turn(
         }
     }
     if !r.trust {
-        content = translate_user_recap_if_english_with(&r.ctx, &content, services.complete_tools);
+        content = translate_user_recap_if_english_with(&r.ctx, &content, services.provider);
     }
     content = sanitize_user_facing_assistant_text(&content);
     if content.is_empty() {
@@ -2089,6 +2994,43 @@ pub fn finish_turn(
 mod tests {
     use super::*;
     use crate::agent::harness::looks_like_canceled_turn;
+
+    /// Stub de proveedor para los tests de cierre (el providerOverride de Go).
+    #[derive(Default)]
+    struct TestProvider {
+        tools_result: ChatToolsResult,
+        llamadas: usize,
+    }
+    impl TestProvider {
+        fn panico() -> Self {
+            Self::default()
+        }
+    }
+    impl crate::agent::provider_adapter::ProviderAdapter for TestProvider {
+        fn complete(
+            &mut self,
+            _ctx: &TurnContext,
+            _model: &str,
+            _messages: &[ChatMessage],
+            _temperature: f64,
+            _max_tokens: i32,
+        ) -> Result<estarus_rules::chat_result::ChatResult, String> {
+            Ok(estarus_rules::chat_result::ChatResult::default())
+        }
+        fn complete_tools(
+            &mut self,
+            _ctx: &TurnContext,
+            _model: &str,
+            _messages: &[ChatMessage],
+            _tools: &[serde_json::Value],
+            _temperature: f64,
+            _max_tokens: i32,
+            _tool_choice: &str,
+        ) -> Result<ChatToolsResult, String> {
+            self.llamadas += 1;
+            Ok(self.tools_result.clone())
+        }
+    }
     use estarus_rules::chat_result::finalize_assistant_text;
     use estarus_rules::types::{
         MAX_INSPECT_ROUNDS, MAX_LAUNCHER_STALL_ROUNDS, MAX_PLAN_EXPLORE_ROUNDS,
@@ -2247,27 +3189,30 @@ mod tests {
         cancelado.cancelled = Some(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
             true,
         )));
+        let mut p_no = TestProvider::panico();
         assert_eq!(
-            request_final_summary_with(&cancelado, "m", &messages, &mut |_, _, _| {
-                panic!("no debe llamarse con turno cancelado")
-            }),
+            request_final_summary_with(&cancelado, "m", &messages, &mut p_no),
             ""
         );
         // Salida que no parece cierre → "".
-        let no_cierre = request_final_summary_with(&ctx, "m", &messages, &mut |_, _, _| {
-            Ok(ChatToolsResult {
+        let mut p_mal = TestProvider {
+            tools_result: ChatToolsResult {
                 content: "Hmm, hay tensión entre los estilos…".into(),
                 ..Default::default()
-            })
-        });
+            },
+            ..Default::default()
+        };
+        let no_cierre = request_final_summary_with(&ctx, "m", &messages, &mut p_mal);
         assert_eq!(no_cierre, "");
         // Cierre real → el texto saneado.
-        let cierre = request_final_summary_with(&ctx, "m", &messages, &mut |_, _, _| {
-            Ok(ChatToolsResult {
+        let mut p_ok = TestProvider {
+            tools_result: ChatToolsResult {
                 content: "Listo. Creé index.html con el canvas animado.".into(),
                 ..Default::default()
-            })
-        });
+            },
+            ..Default::default()
+        };
+        let cierre = request_final_summary_with(&ctx, "m", &messages, &mut p_ok);
         assert!(cierre.contains("Listo"), "recap final: {cierre}");
     }
 
@@ -2382,8 +3327,8 @@ mod tests {
             }],
             ..Default::default()
         };
-        let seam: CompleteToolsSeam = &mut |_, _, _| Ok(ChatToolsResult::default());
-        let mut services = FinishServices::none(seam);
+        let mut provider = TestProvider::default();
+        let mut services = FinishServices::none(&mut provider);
         let out = finish_turn(
             &mut r,
             "Listo. Creé el archivo.",
@@ -2429,23 +3374,17 @@ mod tests {
             }],
             ..Default::default()
         };
-        let llamadas = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let llamadas2 = llamadas.clone();
-        let seam: CompleteToolsSeam = &mut |_, _, msgs: &[ChatMessage]| {
-            llamadas2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            assert!(!msgs.is_empty());
-            Ok(ChatToolsResult {
+        let mut provider = TestProvider {
+            tools_result: ChatToolsResult {
                 content: "Listo. La web quedó en index.html con el canvas.".into(),
                 ..Default::default()
-            })
+            },
+            llamadas: 0,
         };
-        let mut services = FinishServices::none(seam);
+        let mut services = FinishServices::none(&mut provider);
         let out = finish_turn(&mut r, "ya está", "done", true, &mut services);
         assert!(out.err.is_none());
-        assert!(
-            llamadas.load(std::sync::atomic::Ordering::SeqCst) >= 1,
-            "el resumidor se llamó"
-        );
+        assert!(provider.llamadas >= 1, "el resumidor se llamó");
         assert!(
             out.content.contains("Listo"),
             "recap final: {}",
@@ -2459,8 +3398,8 @@ mod tests {
             ctx: TurnContext::with_identity("s-stop", "t"),
             ..Default::default()
         };
-        let seam: CompleteToolsSeam = &mut |_, _, _| Ok(ChatToolsResult::default());
-        let mut services = FinishServices::none(seam);
+        let mut provider = TestProvider::default();
+        let mut services = FinishServices::none(&mut provider);
         let out = finish_turn(&mut r, "", "failed", false, &mut services);
         assert!(out.err.is_some());
         assert!(out.err.as_deref().unwrap().contains("no completó la tarea"));
@@ -2488,8 +3427,8 @@ mod tests {
         let plan = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let todos2 = todos.clone();
         let plan2 = plan.clone();
-        let seam: CompleteToolsSeam = &mut |_, _, _| Ok(ChatToolsResult::default());
-        let mut services = FinishServices::none(seam);
+        let mut provider = TestProvider::default();
+        let mut services = FinishServices::none(&mut provider);
         let cierre_todos = || {
             todos2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         };
@@ -2667,23 +3606,20 @@ mod tests {
     fn test_translate_recap_si_ingles() {
         let ctx = TurnContext::with_identity("s-tr", "t");
         // Español: sin llamada.
-        let es = translate_user_recap_if_english_with(
-            &ctx,
-            "Listo. La web quedó creada.",
-            &mut |_, _, _| panic!("no debe traducirse el español"),
-        );
+        let mut p_no = TestProvider::panico();
+        let es =
+            translate_user_recap_if_english_with(&ctx, "Listo. La web quedó creada.", &mut p_no);
         assert_eq!(es, "Listo. La web quedó creada.");
         // Inglés: una llamada traduce.
-        let en = translate_user_recap_if_english_with(
-            &ctx,
-            "Done. The web was created.",
-            &mut |_, _, _| {
-                Ok(ChatToolsResult {
-                    content: "Listo. La web quedó creada.".into(),
-                    ..Default::default()
-                })
+        let mut p_tr = TestProvider {
+            tools_result: ChatToolsResult {
+                content: "Listo. La web quedó creada.".into(),
+                ..Default::default()
             },
-        );
+            ..Default::default()
+        };
+        let en =
+            translate_user_recap_if_english_with(&ctx, "Done. The web was created.", &mut p_tr);
         assert_eq!(en, "Listo. La web quedó creada.");
     }
 
