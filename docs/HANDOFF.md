@@ -312,12 +312,13 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
      (276 → F7, shell real windows-sys; `sandbox_windows.go` va con F7/F8).
      `agent_ptc.go` executor (`execRunCodeTool`) va con F8: pide el despacho y
      un runtime JS (candidato `boa_engine`).
-  4. El test e2e `TestV2WriteFileEndToEnd` (provider scriptado →
-     `run_core_turn`) y las baterías grandes (agent_core_test.go, agent_brakes_*,
-     e2e) — el lazo ya está portado, así que estos tests van ahora sí.
+  4. Las baterías grandes restantes (agent_core_test.go, agent_brakes_*, e2e
+     de frenos). **El test e2e `TestV2WriteFileEndToEnd` YA está en verde**
+     (provider scriptado de dos rondas → `run_core_turn` → escritura real en
+     disco → cierre done por disco): el lazo funciona de punta a punta.
   5. Gates completos (workspace + tsc + vitest, ambos ya en verde tras 5f:
-     304 tests estarus / 314 rules / 5 runtime; tsc limpio; vitest 396/396)
-     → commit F5 cerrado → línea.
+     **624 tests workspace** (305 estarus + 314 rules + 5 runtime); tsc limpio;
+     vitest 396/396) → commit F5 cerrado → línea.
   *Nota de port nueva:* `CoworkStore::with_session_mut` (mutación de una
   sesión + save, el patrón de persistSessionPlan); la fecha límite del plan
   viaja en MILISEGUNDOS (UnixMilli del Go) — un bug de segundos cazado por el
