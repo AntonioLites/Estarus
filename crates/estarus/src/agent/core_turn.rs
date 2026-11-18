@@ -417,6 +417,7 @@ pub struct CoreTurnRunner {
     pub ctx: TurnContext,
     pub model: String,
     pub prompt: String,
+    pub history: Vec<CoworkMessage>,
     /// herramientas de sesión (lista de nombres)
     pub tools: Vec<String>,
     pub permission: String,
@@ -445,6 +446,231 @@ pub mod fuses {
         MAX_CONSECUTIVE_ERRORS, MAX_INSPECT_ROUNDS, MAX_LAUNCHER_STALL_ROUNDS,
         MAX_PLAN_EXPLORE_ROUNDS, MAX_THOUGHT_ONLY_ROUNDS,
     };
+}
+
+// ---------------------------------------------------------------------------
+// El cierre del turno: finishTurn (agent_core_turn_runner.go)
+// ---------------------------------------------------------------------------
+
+/// `translateUserRecapIfEnglish` con el provider como seam: si el recap del
+/// usuario está en inglés, UNA llamada lo traduce al español.
+pub fn translate_user_recap_if_english_with(
+    ctx: &TurnContext,
+    text: &str,
+    complete_tools: CompleteToolsSeam<'_>,
+) -> String {
+    let text = text.trim();
+    if text.is_empty() || !estarus_rules::chat_result::looks_primarily_english(text) {
+        return text.to_string();
+    }
+    if ctx.is_cancelled() {
+        return text.to_string();
+    }
+    let messages = vec![
+        ChatMessage {
+            role: "system".to_string(),
+            content: "Traduce al español el texto del usuario. Conserva el significado, listas y rutas. Solo la traducción, sin comentarios.".to_string(),
+            ..Default::default()
+        },
+        ChatMessage {
+            role: "user".to_string(),
+            content: text.to_string(),
+            ..Default::default()
+        },
+    ];
+    let Ok(result) = complete_tools(ctx, "", &messages) else {
+        return text.to_string();
+    };
+    let out = strip_tool_calls_from_content(&result.content);
+    let out = out.trim().to_string();
+    if out.is_empty() {
+        return text.to_string();
+    }
+    out
+}
+
+/// Los servicios del `App` que `finish_turn` necesita. El orquestador F8
+/// conecta cada closure a su store; `None` = comportamiento sin App (tests).
+pub struct FinishServices<'a> {
+    /// `finalizeTodosForSession` (cierra la checklist al terminar con éxito).
+    pub finalize_todos: Option<&'a dyn Fn()>,
+    /// `resetPlanAfterCompletion` (plan aprobado y terminado → sin plan).
+    pub reset_plan: Option<&'a dyn Fn()>,
+    /// `requestFinalSummary`/`translateUserRecapIfEnglish` comparten el seam
+    /// del proveedor (`agentProvider().CompleteTools`).
+    pub complete_tools: CompleteToolsSeam<'a>,
+    /// `writeTurnTranscript` (la carpeta de logs).
+    pub write_transcript: Option<&'a dyn Fn(&str)>,
+    /// `emitFinalAssistantFor` — persistencia + `ai:chat-done`.
+    pub emit_final: Option<&'a dyn Fn(&str)>,
+}
+
+impl<'a> FinishServices<'a> {
+    /// Sin servicios (rama `a == nil` de los tests de Go).
+    pub fn none(complete_tools: CompleteToolsSeam<'a>) -> Self {
+        Self {
+            finalize_todos: None,
+            reset_plan: None,
+            complete_tools,
+            write_transcript: None,
+            emit_final: None,
+        }
+    }
+}
+
+/// El resultado de `finish_turn` (el `(content, stop, steps, error)` de Go).
+#[derive(Debug, Clone, Default)]
+pub struct FinishedTurn {
+    pub content: String,
+    pub stop: String,
+    pub steps: Vec<AgentToolStep>,
+    pub err: Option<String>,
+}
+
+/// `finishTurn` — el cierre del turno: saneo de la salida, vetos de
+/// honestidad, resumen final del modelo o determinista, traducción y
+/// transcript. El monólogo de deliberación y el eco de compactación NUNCA son
+/// respuesta.
+pub fn finish_turn(
+    r: &mut CoreTurnRunner,
+    content: &str,
+    stop: &str,
+    done: bool,
+    services: &mut FinishServices<'_>,
+) -> FinishedTurn {
+    let mut done = done;
+    let mut stop = stop.to_string();
+    let mut content = content.to_string();
+    let spec = r.spec.clone();
+    let steps = r.steps.clone();
+    let history = r.history.clone();
+    // El monólogo de deliberación (Qwen piensa en claro) y el eco del prompt
+    // interno de compactación NUNCA son respuesta.
+    if estarus_rules::chat_result::looks_like_deliberation_monologue(&content)
+        || estarus_rules::chat_result::looks_like_compaction_echo(&content)
+    {
+        content = String::new();
+    }
+    if done {
+        let path = resolve_target_file(&spec, &steps);
+        if !path.is_empty() {
+            let reason = estarus_rules::write_guard::file_regressed_reason(&path, &steps);
+            if estarus_rules::write_guard::file_regressed(&path, &steps) {
+                done = false;
+                stop = reason;
+                content = String::new();
+            }
+        }
+    }
+    if done
+        && spec.mutation_expected
+        && !estarus_rules::turn_intent::steps_contain_successful_file_mutation(&steps)
+    {
+        // Turno de continuación: la escritura legítima puede venir de un turno
+        // previo de esta sesión. Si el historial registra la escritura del
+        // objetivo, el cierre es honesto y no se vetoa.
+        if !estarus_rules::done::history_wrote_target_file(&spec, &steps, &history) {
+            done = false;
+            stop = "La tarea pedía modificar el proyecto, pero ninguna escritura terminó correctamente.".to_string();
+            content = String::new();
+        }
+    }
+    // v0.1.79 (refinar-vs-dsh, B3/C2): si el usuario pidió DEMOSTRAR
+    // ejecutando, no se puede cerrar «hecho» sin una ejecución con salida.
+    if done && spec.execution_expected {
+        let (missing, reason) = estarus_rules::done::close_evidence_missing(&spec, &steps);
+        if missing {
+            done = false;
+            stop = format!(
+                "{reason}. Ejecuta la prueba antes de cerrar (run_powershell / task_start)."
+            );
+            content = String::new();
+        }
+    }
+    // Terminar con éxito cierra la checklist del turno.
+    if done {
+        if let Some(finalize) = services.finalize_todos {
+            finalize();
+        }
+    }
+    // Plan terminado al completo: la sesión vuelve a «sin plan».
+    if done && r.turn_goal.plan_mode && spec.plan_approved {
+        if let Some(reset) = services.reset_plan {
+            reset();
+        }
+    }
+    content = estarus_rules::chat_result::strip_think_tags(&content);
+    content = estarus_rules::chat_result::strip_echoed_assistant(&content, &r.last_assistant);
+    content = estarus_rules::chat_result::dedupe_repeated_recap(
+        &estarus_rules::chat_result::take_user_recap(&content),
+    );
+    content = sanitize_user_facing_assistant_text(&content);
+    // Resumen final automático (paridad ZCode): UNA llamada extra SOLO al
+    // modelo cuando la salida no parece ya un cierre real.
+    if !r.trust
+        && done
+        && spec.is_file_task()
+        && estarus_rules::turn_intent::steps_contain_successful_file_mutation(&steps)
+        && !estarus_rules::chat_result::looks_like_final_summary(&content)
+    {
+        let recap =
+            request_final_summary_with(&r.ctx, &r.model, &r.messages, services.complete_tools);
+        if !recap.is_empty() {
+            content = recap;
+        } else if done {
+            content = String::new();
+        }
+    }
+    if content.trim().is_empty() {
+        if spec.is_inspect_task() {
+            content = "No pude generar una valoración fiable del archivo. La lectura terminó, pero la respuesta del modelo fue descartada por seguridad.".to_string();
+        } else if done {
+            let path = resolve_target_file(&spec, &steps);
+            content = task_aware_user_summary(&spec, &steps, &path);
+        } else {
+            content = estarus_rules::done::honest_stop_message(&spec, &steps, &stop);
+        }
+    }
+    if !r.trust {
+        content = translate_user_recap_if_english_with(&r.ctx, &content, services.complete_tools);
+    }
+    content = sanitize_user_facing_assistant_text(&content);
+    if content.is_empty() {
+        content = "No pude generar una respuesta fiable; la salida del modelo fue descartada por seguridad.".to_string();
+    }
+    // Carpeta de logs: el bloque legible del turno para copiar/pegar.
+    if let Some(write_transcript) = services.write_transcript {
+        write_transcript(&content);
+    }
+    // Persistencia + evento final (el ai:chat-done del frontend).
+    if let Some(emit_final) = services.emit_final {
+        emit_final(&content);
+    } else {
+        super::turn_context::emit_turn_event(
+            &r.ctx,
+            "ai:chat-done",
+            serde_json::json!({"content": content, "reasoning": ""}),
+        );
+    }
+    if !done {
+        // El motivo concreto ya está en el resumen; el error no debe ser un
+        // «Failed» opaco (bug de QA 01/10/2026).
+        if stop == "failed" || stop == "stopped" {
+            stop = "el turno no completó la tarea; el motivo concreto está en el resumen y en las acciones del turno".to_string();
+        }
+        return FinishedTurn {
+            content,
+            stop: String::new(),
+            steps,
+            err: Some(stop),
+        };
+    }
+    FinishedTurn {
+        content,
+        stop: String::new(),
+        steps,
+        err: None,
+    }
 }
 
 #[cfg(test)]
@@ -723,6 +949,171 @@ mod tests {
             MAX_LAUNCHER_STALL_ROUNDS,
             MAX_PLAN_EXPLORE_ROUNDS,
         );
+    }
+
+    #[test]
+    fn test_finish_turn_veto_mutacion_ausente() {
+        // Tarea de archivo que pide mutación, sin escritura exitosa: veto
+        // honesto con el stop concreto (aunque el modelo diga «Listo»).
+        let mut r = CoreTurnRunner {
+            ctx: TurnContext::with_identity("s-veto", "t"),
+            spec: TaskSpec {
+                kind: TaskKind::FileCreate,
+                mutation_expected: true,
+                target_file: "index.html".into(),
+                ..Default::default()
+            },
+            steps: vec![AgentToolStep {
+                name: "read_file".into(),
+                content: "leído".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let seam: CompleteToolsSeam = &mut |_, _, _| Ok(ChatToolsResult::default());
+        let mut services = FinishServices::none(seam);
+        let out = finish_turn(
+            &mut r,
+            "Listo. Creé el archivo.",
+            "done",
+            true,
+            &mut services,
+        );
+        assert!(out.err.is_some());
+        assert!(out
+            .err
+            .as_deref()
+            .unwrap()
+            .contains("ninguna escritura terminó correctamente"));
+        assert!(
+            !out.content.contains("Creé"),
+            "el recap mentiroso no sale: {}",
+            out.content
+        );
+    }
+
+    #[test]
+    fn test_finish_turn_recap_final_del_modelo() {
+        // Tarea completada con escritura exitosa y salida que no parece
+        // cierre: UNA llamada extra redacta el recap final.
+        let mut r = CoreTurnRunner {
+            ctx: TurnContext::with_identity("s-recap", "t"),
+            model: "fake-model".into(),
+            spec: TaskSpec {
+                kind: TaskKind::FileCreate,
+                mutation_expected: true,
+                target_file: "index.html".into(),
+                ..Default::default()
+            },
+            steps: vec![AgentToolStep {
+                name: "write_file".into(),
+                content: "Archivo escrito correctamente: index.html\nRuta: index.html".into(),
+                ..Default::default()
+            }],
+            messages: vec![ChatMessage {
+                role: "user".into(),
+                content: "haz la web".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let llamadas = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let llamadas2 = llamadas.clone();
+        let seam: CompleteToolsSeam = &mut |_, _, msgs: &[ChatMessage]| {
+            llamadas2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            assert!(!msgs.is_empty());
+            Ok(ChatToolsResult {
+                content: "Listo. La web quedó en index.html con el canvas.".into(),
+                ..Default::default()
+            })
+        };
+        let mut services = FinishServices::none(seam);
+        let out = finish_turn(&mut r, "ya está", "done", true, &mut services);
+        assert!(out.err.is_none());
+        assert!(
+            llamadas.load(std::sync::atomic::Ordering::SeqCst) >= 1,
+            "el resumidor se llamó"
+        );
+        assert!(
+            out.content.contains("Listo"),
+            "recap final: {}",
+            out.content
+        );
+    }
+
+    #[test]
+    fn test_finish_turn_sin_exito_devuelve_error_legible() {
+        let mut r = CoreTurnRunner {
+            ctx: TurnContext::with_identity("s-stop", "t"),
+            ..Default::default()
+        };
+        let seam: CompleteToolsSeam = &mut |_, _, _| Ok(ChatToolsResult::default());
+        let mut services = FinishServices::none(seam);
+        let out = finish_turn(&mut r, "", "failed", false, &mut services);
+        assert!(out.err.is_some());
+        assert!(out.err.as_deref().unwrap().contains("no completó la tarea"));
+        assert!(out.stop.is_empty(), "el stop viaja en el error, no aparte");
+        assert!(!out.content.is_empty(), "el resumen honesto acompaña");
+    }
+
+    #[test]
+    fn test_finish_turn_cierra_todos_y_plan() {
+        // done=true con plan aprobado: se cierran todos y se resetea el plan.
+        let mut r = CoreTurnRunner {
+            ctx: TurnContext::with_identity("s-plan", "t"),
+            turn_goal: estarus_rules::types::AgentTurnOptions {
+                plan_mode: true,
+                ..Default::default()
+            },
+            spec: TaskSpec {
+                kind: TaskKind::General,
+                plan_approved: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let todos = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let plan = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let todos2 = todos.clone();
+        let plan2 = plan.clone();
+        let seam: CompleteToolsSeam = &mut |_, _, _| Ok(ChatToolsResult::default());
+        let mut services = FinishServices::none(seam);
+        let cierre_todos = || {
+            todos2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        };
+        let cierre_plan = || {
+            plan2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        };
+        services.finalize_todos = Some(&cierre_todos);
+        services.reset_plan = Some(&cierre_plan);
+        let out = finish_turn(&mut r, "Listo. Todo aplicado.", "done", true, &mut services);
+        assert!(out.err.is_none());
+        assert_eq!(todos.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(plan.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn test_translate_recap_si_ingles() {
+        let ctx = TurnContext::with_identity("s-tr", "t");
+        // Español: sin llamada.
+        let es = translate_user_recap_if_english_with(
+            &ctx,
+            "Listo. La web quedó creada.",
+            &mut |_, _, _| panic!("no debe traducirse el español"),
+        );
+        assert_eq!(es, "Listo. La web quedó creada.");
+        // Inglés: una llamada traduce.
+        let en = translate_user_recap_if_english_with(
+            &ctx,
+            "Done. The web was created.",
+            &mut |_, _, _| {
+                Ok(ChatToolsResult {
+                    content: "Listo. La web quedó creada.".into(),
+                    ..Default::default()
+                })
+            },
+        );
+        assert_eq!(en, "Listo. La web quedó creada.");
     }
 
     #[test]
