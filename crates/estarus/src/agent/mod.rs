@@ -28,6 +28,7 @@ pub mod plugin_tools;
 pub mod policy;
 pub mod profiles;
 pub mod prompt;
+pub mod ptc;
 pub mod search_budget;
 pub mod tool_contract;
 pub mod tool_steps;
