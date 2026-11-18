@@ -167,6 +167,18 @@ pub fn final_recap(messages: &[ChatMessage], steps: &[AgentToolStep], spec: &Tas
 pub type CompleteToolsSeam<'a> =
     &'a mut dyn FnMut(&TurnContext, &str, &[ChatMessage]) -> Result<ChatToolsResult, String>;
 
+/// `executeToolCallBatch`: el lote de llamadas ejecutado por el pipeline
+/// completo. Recibe (ctx, llamadas filtradas, herramientas de sesión, ruta de
+/// respaldo, saltar ejecución si el lote vino truncado, permiso).
+pub type ExecuteBatchSeam<'a> = &'a mut dyn FnMut(
+    &TurnContext,
+    &[estarus_rules::types_chat::ChatToolCall],
+    &[String],
+    &str,
+    bool,
+    &str,
+) -> Vec<AgentToolStep>;
+
 /// `requestFinalSummary` con el provider como seam: UNA llamada extra para
 /// que el modelo redacte el resumen final. Devuelve "" si la salida no
 /// parece un cierre real (red de seguridad: cae al resumen determinista).
@@ -752,7 +764,7 @@ pub fn persist_and_emit_tool_steps(
 pub fn filter_open_ai_tools(
     spec: &TaskSpec,
     tools: &[serde_json::Value],
-    computer_names: &[&str],
+    computer_names: &[String],
 ) -> Vec<serde_json::Value> {
     use super::tools::{TOOL_SHELL_CMD, TOOL_SHELL_POWERSHELL};
     use crate::agent::policy::tool_is_mutating;
@@ -772,7 +784,7 @@ pub fn filter_open_ai_tools(
         let mut out = Vec::with_capacity(4);
         for t in tools {
             let name = fn_name(t);
-            if computer_names.contains(&name.as_str())
+            if computer_names.iter().any(|c| c == &name)
                 || name == "web_search"
                 || name == "web_fetch"
             {
@@ -878,10 +890,21 @@ pub fn spanish_plan_with(
 pub struct RoundServices<'a> {
     /// `agentProvider().CompleteTools` (spanishPlan, reviewer, resumen final).
     pub complete_tools: CompleteToolsSeam<'a>,
+    /// `executeToolCallBatch` — el despacho real del lote de herramientas
+    /// (permisos → hooks → sandbox → contrato de salida → undo → bitácora).
+    /// Lo conecta el orquestador F8.
+    pub execute_batch: ExecuteBatchSeam<'a>,
+    /// ¿El modelo activo entiende imágenes (`modelVisionEnabled`)?
+    pub model_vision: bool,
+    /// Nombres de las herramientas de control del ordenador activas
+    /// (`computerUseToolNames`, derivadas de computerToolDefs).
+    pub computer_names: &'a [String],
     /// El store de conversaciones (plan por sesión).
     pub cowork: &'a crate::stores::cowork::CoworkStore,
     /// El gate de aprobaciones del plan.
     pub plan_gate: &'a super::plan::PlanApprovalGate,
+    /// La política del agente (bind del destino de archivo por sesión).
+    pub policy: &'a super::policy::AgentPolicyStore,
     /// El presupuesto del turno (nota de mutaciones).
     pub budget: &'a super::search_budget::SearchTurnBudget,
     /// La persistencia de pasos en vivo (None = tests sin App).
@@ -1334,6 +1357,506 @@ pub fn round_without_calls<'a>(
         content: nudge,
         ..Default::default()
     });
+    turn_continue()
+}
+
+// ---------------------------------------------------------------------------
+// Ronda con llamadas (agent_core_turn_runner.go, roundWithCalls)
+// ---------------------------------------------------------------------------
+
+/// `askUserAnswerFromSteps`: la respuesta real del usuario a una ask_user de
+/// mitad de turno (es una NUEVA instrucción).
+pub fn ask_user_answer_from_steps(steps: &[AgentToolStep]) -> String {
+    use estarus_rules::natives::{normalize_native_tool_name, NATIVE_TOOL_ASK_USER};
+    for step in steps {
+        if normalize_native_tool_name(&step.name) != NATIVE_TOOL_ASK_USER {
+            continue;
+        }
+        let content = step.content.trim();
+        if !content.starts_with("Respuesta del usuario:") {
+            continue;
+        }
+        if content.contains("no llegó respuesta del usuario")
+            || content.contains("turno detenido mientras se esperaba")
+        {
+            continue;
+        }
+        return content
+            .strip_prefix("Respuesta del usuario:")
+            .unwrap_or(content)
+            .trim()
+            .to_string();
+    }
+    String::new()
+}
+
+/// `trailingJunkMutations`: cuántas mutaciones de archivo, contando desde el
+/// final, salieron cortadas sin código útil.
+pub fn trailing_junk_mutations(steps: &[AgentToolStep]) -> usize {
+    use estarus_rules::loop_helpers::is_file_mutating_tool;
+    let mut n = 0;
+    for step in steps.iter().rev() {
+        if !is_file_mutating_tool(&step.name) {
+            continue;
+        }
+        let blob = format!(
+            "{}\n{}",
+            step.content,
+            step.details.clone().unwrap_or_default()
+        );
+        if super::native_tools::looks_like_truncation_junk(&blob)
+            || blob.to_lowercase().contains("venía cortado")
+        {
+            n += 1;
+            continue;
+        }
+        break;
+    }
+    n
+}
+
+/// `restrictAfterAlternatingNudge`: el nudge y el esquema van juntos — fuera
+/// web_search/web_fetch/todo_write de la ronda siguiente.
+pub fn restrict_after_alternating_nudge(tools: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    use estarus_rules::natives::{
+        normalize_native_tool_name, NATIVE_TOOL_TODO_WRITE, NATIVE_TOOL_WEB_FETCH,
+        NATIVE_TOOL_WEB_SEARCH,
+    };
+    let out: Vec<serde_json::Value> = tools
+        .iter()
+        .filter(|t| {
+            let name = t
+                .get("function")
+                .and_then(|f| f.get("name"))
+                .and_then(|n| n.as_str())
+                .unwrap_or("");
+            !matches!(
+                normalize_native_tool_name(name).as_str(),
+                NATIVE_TOOL_WEB_SEARCH | NATIVE_TOOL_WEB_FETCH | NATIVE_TOOL_TODO_WRITE
+            )
+        })
+        .cloned()
+        .collect();
+    if out.is_empty() {
+        return tools.to_vec();
+    }
+    out
+}
+
+/// `roundWithCalls`: la ronda que trajo llamadas de herramienta — tope de
+/// shell, eventos observables, rompe-firmas, ejecución del lote (el despacho
+/// es el seam `execute_batch` de F8), re-clasificación tras ask_user, frenos
+/// de truncamiento y de búsqueda, cierre por disco.
+#[allow(clippy::too_many_lines)]
+pub fn round_with_calls<'a>(
+    r: &mut CoreTurnRunner,
+    result: &ChatToolsResult,
+    calls: &[estarus_rules::types_chat::ChatToolCall],
+    planning: bool,
+    services: &'a mut RoundServices<'a>,
+) -> TurnOutcome {
+    use super::native_tools::tool_fail;
+    use super::tools::{TOOL_SHELL_CMD, TOOL_SHELL_POWERSHELL};
+    use estarus_rules::loop_helpers::{
+        last_write_path_from_steps, sanitize_tool_calls_for_history, trailing_search_steps,
+    };
+    use estarus_rules::natives::{
+        normalize_native_tool_name, NATIVE_TOOL_RUN_CMD, NATIVE_TOOL_RUN_POWERSHELL,
+        NATIVE_TOOL_TASK_START, NATIVE_TOOL_TODO_READ, NATIVE_TOOL_TODO_WRITE,
+    };
+    use estarus_rules::types::{
+        MAX_EMPTY_NUDGES, MAX_IDENTICAL_FAIL_ROUNDS, MAX_INCOMPLETE_MUTATION_NUDGES,
+        MAX_NON_MUTATING_FILE_ROUNDS, MAX_SHELL_PER_TURN, MAX_THOUGHT_ONLY_ROUNDS,
+    };
+
+    let st = &mut r.st;
+    // v0.1.80 (refinar-vs-dsh, B1): la agenda no es trabajo. Una tanda solo
+    // de todo_write/todo_read sigue contando thought-only y recibe empuje.
+    let mut progress_only = true;
+    for call in calls {
+        if !matches!(
+            normalize_native_tool_name(&call.function.name).as_str(),
+            NATIVE_TOOL_TODO_WRITE | NATIVE_TOOL_TODO_READ
+        ) {
+            progress_only = false;
+        }
+    }
+    if progress_only {
+        st.thought_only_rounds += 1;
+        if st.thought_only_rounds >= MAX_THOUGHT_ONLY_ROUNDS {
+            return turn_finish_out(
+                &estarus_rules::done::honest_stop_message(&r.spec, &r.steps, "El modelo se quedó solo actualizando la agenda sin llamar herramientas de trabajo. Pare para no llenar el contexto."),
+                "failed",
+                false,
+            );
+        }
+        if st.empty_nudges < MAX_EMPTY_NUDGES {
+            st.empty_nudges += 1;
+            r.messages.push(ChatMessage {
+                role: "user".to_string(),
+                content: "La agenda quedó actualizada, pero esta ronda no trajo ninguna herramienta de trabajo. No vuelvas a anunciar: ejecuta ahora las herramientas que faltan (read_file, apply_patch, write_file, run_powershell) para terminar la tarea.".to_string(),
+                ..Default::default()
+            });
+        }
+    } else {
+        st.thought_only_rounds = 0;
+        st.empty_nudges = 0;
+    }
+    let safe_calls = sanitize_tool_calls_for_history(calls);
+    r.messages.push(ChatMessage {
+        role: "assistant".to_string(),
+        content: estarus_rules::tool_parse::strip_tool_calls_from_content(&result.content),
+        tool_calls: safe_calls,
+        ..Default::default()
+    });
+
+    let skip_exec = super::harness::tool_batch_truncated(&result.finish_reason, calls);
+    let mut fallback = last_write_path_from_steps(&r.steps);
+    if fallback.is_empty() {
+        fallback = r.spec.target_file.clone();
+    }
+
+    // Cap shell spam even if policy left shell available.
+    let mut filtered: Vec<estarus_rules::types_chat::ChatToolCall> =
+        Vec::with_capacity(calls.len());
+    for call in calls {
+        let name = normalize_native_tool_name(&call.function.name);
+        if matches!(
+            name.as_str(),
+            NATIVE_TOOL_RUN_POWERSHELL
+                | NATIVE_TOOL_RUN_CMD
+                | TOOL_SHELL_POWERSHELL
+                | TOOL_SHELL_CMD
+                | NATIVE_TOOL_TASK_START
+        ) {
+            // v0.1.79: con ExecutionExpected el shell NO es editor, es
+            // demostración — se deja correr (con tope).
+            if st.take_shell(
+                r.spec.allow_shell || r.spec.execution_expected,
+                MAX_SHELL_PER_TURN,
+            ) {
+                let mut step = tool_fail(
+                    &name,
+                    &format!(
+                        "Límite de shell en este turno ({}). Usa read_file / apply_patch / write_file.",
+                        MAX_SHELL_PER_TURN
+                    ),
+                );
+                let args = call.function.arguments.clone();
+                r.steps.push(step.clone());
+                annotate_and_emit_tool_step(
+                    r.steps.last_mut().unwrap(),
+                    &name,
+                    &args,
+                    &r.ctx,
+                    services.budget,
+                    services.persist,
+                );
+                r.messages.push(ChatMessage {
+                    role: "tool".to_string(),
+                    name: name.clone(),
+                    tool_call_id: call.id.clone(),
+                    content: step.content.clone(),
+                    ..Default::default()
+                });
+                let _ = &mut step;
+                continue;
+            }
+        }
+        filtered.push(call.clone());
+    }
+
+    // Observable start (Hermes-style) antes de ejecutar; cancel entre tools.
+    for call in &filtered {
+        let prev = super::harness::tool_preview(
+            &r.ctx,
+            &call.function.name,
+            &call.function.arguments,
+            &AgentToolStep {
+                name: call.function.name.clone(),
+                ..Default::default()
+            },
+        );
+        if super::turn_context::can_emit_events() {
+            super::turn_context::emit_turn_event(
+                &r.ctx,
+                "ai:tool-event",
+                serde_json::json!({
+                    "phase": "start",
+                    "name": normalize_native_tool_name(&call.function.name),
+                    "title": call.function.name,
+                    "preview": prev,
+                }),
+            );
+            super::harness::emit_chat_status(&r.ctx, &call.function.name);
+        }
+    }
+    // Rompe-firmas repetidas: la misma tanda tres veces → se exige otro enfoque.
+    let sig = super::turn_state::batch_signature(&filtered);
+    let batch: Vec<AgentToolStep>;
+    if st.batch_repeated(&sig) {
+        batch = filtered
+            .iter()
+            .map(|call| {
+                tool_fail(
+                    &call.function.name,
+                    "Haz repetido exactamente la misma llamada 3 veces seguidas y el resultado no cambia. NO la repitas otra vez: revisa el error anterior y usa un enfoque distinto (otra ruta, otra herramienta, o pregunta al usuario).",
+                )
+            })
+            .collect();
+    } else {
+        batch = (services.execute_batch)(
+            &r.ctx,
+            &filtered,
+            &r.tools.clone(),
+            &fallback,
+            skip_exec,
+            &r.permission.clone(),
+        );
+        // A2: una tanda sobre la misma tanda que fue TODA fallos no es
+        // estancamiento; la racha solo cuenta tandas con algún resultado.
+        st.note_batch_fails(super::turn_state::batch_all_failed(&batch));
+    }
+    // Racha de tandas IDÉNTICAS que fallaron ENTERAS (nudge en 3, parada en 4).
+    let fail_streak = st.note_identical_failures(&sig, super::turn_state::batch_all_failed(&batch));
+    for (call, step) in filtered.iter().zip(batch.iter()) {
+        let args = call.function.arguments.clone();
+        let vision = services.model_vision;
+        r.steps.push(step.clone());
+        annotate_and_emit_tool_step(
+            r.steps.last_mut().unwrap(),
+            &call.function.name,
+            &args,
+            &r.ctx,
+            services.budget,
+            services.persist,
+        );
+        r.messages.push(chat_tool_message_for(
+            &call.function.name,
+            &call.id,
+            step,
+            vision,
+        ));
+        if r.ctx.is_cancelled() {
+            continue;
+        }
+    }
+
+    // Freno de tandas idénticas fallidas: nudge a la tercera, parada a la
+    // cuarta. Nunca antes: los dos primeros reintentos son legítimos (A2).
+    if fail_streak >= MAX_IDENTICAL_FAIL_ROUNDS {
+        return turn_finish_out(
+            &estarus_rules::done::honest_stop_message(&r.spec, &r.steps, "La misma llamada falló cuatro veces seguidas con el mismo error. Pare para no llenar el contexto: revisa el error o cambia de enfoque (otra ruta, otra herramienta)."),
+            "failed",
+            false,
+        );
+    }
+    if fail_streak >= MAX_IDENTICAL_FAIL_ROUNDS - 1 {
+        r.messages.push(ChatMessage {
+            role: "user".to_string(),
+            content: "Llevas tres rondas pidiendo EXACTAMENTE la misma llamada y falla igual cada vez. Repetirla no va a funcionar: NO la llames otra vez. O usas un enfoque distinto (otra ruta, otra herramienta como write_file/apply_patch), o dices al usuario el bloqueo concreto y terminas.".to_string(),
+            ..Default::default()
+        });
+    }
+
+    // Freno de alternancia sin mutación (paridad OpenHands alternating):
+    // nudge en la séptima ronda, parada honesta en la décima.
+    if r.spec.is_file_task() && !r.trust && !planning {
+        let non_mut = st.note_non_mutating_round(
+            estarus_rules::turn_intent::steps_contain_successful_file_mutation(&r.steps),
+        );
+        if non_mut >= MAX_NON_MUTATING_FILE_ROUNDS {
+            return turn_finish_out(
+                &estarus_rules::done::honest_stop_message(&r.spec, &r.steps, "El modelo pasó diez rondas buscando y actualizando la agenda sin escribir ningún archivo. Pare para no llenar el contexto: tiene suficiente información; que escriba ya con write_file/apply_patch o diga el bloqueo concreto."),
+                "failed",
+                false,
+            );
+        } else if non_mut == MAX_NON_MUTATING_FILE_ROUNDS - 3 {
+            r.messages.push(ChatMessage {
+                role: "user".to_string(),
+                content: "Llevas siete rondas de búsquedas y agenda sin escribir nada en disco. Ya sabes suficiente: PROHIBIDO web_search, web_fetch y todo_write. Llama a write_file AHORA con el primer archivo completo, y sigue con el resto.".to_string(),
+                ..Default::default()
+            });
+            // El nudge y el esquema van juntos (0.1.164).
+            r.openai_tools = restrict_after_alternating_nudge(&r.openai_tools);
+        }
+    }
+
+    let runaway = estarus_rules::write_guard::file_build_runaway_reason(&r.spec, &r.steps);
+    if !runaway.is_empty() {
+        return turn_finish_out(
+            &estarus_rules::done::honest_stop_message(&r.spec, &r.steps, &runaway),
+            "failed",
+            false,
+        );
+    }
+
+    // Respuesta real del usuario a mitad de turno (ask_user): NUEVA instrucción.
+    let answered = ask_user_answer_from_steps(&batch);
+    if !answered.is_empty() {
+        st.ask_answered = true;
+        st.ask_answered_at_steps = r.steps.len() as i32;
+        if matches!(
+            r.spec.kind,
+            TaskKind::Clarify | TaskKind::None | TaskKind::Inspect
+        ) {
+            let mut reclassified = estarus_rules::task_spec::infer_task_spec(
+                &format!("{}\\n\\n[El usuario eligió]: {}", r.prompt, answered),
+                &r.history,
+                &r.root,
+            );
+            if matches!(reclassified.kind, TaskKind::Clarify | TaskKind::None) {
+                // La respuesta corta no basta para inferir: trabajo genérico.
+                reclassified.kind = TaskKind::General;
+            }
+            // Conserva los gates del turno (objetivo/plan/modificación).
+            estarus_rules::goal::apply_goal_to_spec(&mut reclassified, &r.turn_goal);
+            estarus_rules::goal::apply_plan_to_spec(&mut reclassified, &r.turn_goal);
+            r.spec = reclassified;
+            r.ctx.task_spec = Some(r.spec.clone());
+            crate::stores::turn_journal::update_turn_journal_spec_session(
+                &r.turn_goal.session_id,
+                &r.turn_goal.turn_id,
+                &r.spec,
+            );
+            r.turn_budget.arm(r.spec.is_file_task(), false);
+            let dest = services.policy.bind_turn_file_destination(
+                &r.turn_goal.session_id,
+                &r.spec.display_prompt(),
+                &r.root,
+            );
+            if !dest.is_empty() {
+                r.root = dest;
+                r.ctx.turn_root = Some(r.root.clone());
+            }
+            // El filtro se calculó con el spec viejo: recomputar.
+            if r.remote_turn.is_none() {
+                r.openai_tools =
+                    filter_open_ai_tools(&r.spec, &r.step_tools, services.computer_names);
+            }
+        }
+    }
+
+    if trailing_junk_mutations(&r.steps) >= 2 {
+        let path = last_write_path_from_steps(&r.steps);
+        if !path.is_empty() {
+            super::partial_write::scrub_truncation_placeholders(&path);
+        }
+        return turn_finish_out(
+            &estarus_rules::done::honest_stop_message(
+                &r.spec,
+                &r.steps,
+                "Los parches salían cortados y no añadían código útil.",
+            ),
+            "failed",
+            false,
+        );
+    }
+
+    if r.spec.is_file_task() && !r.trust && r.turn_budget.exhausted() && !st.search_nudge_sent {
+        st.search_nudge_sent = true;
+        r.messages.push(ChatMessage {
+            role: "user".to_string(),
+            content: "Límite de búsquedas. PROHIBIDO grep, find y web_search. Llama apply_patch o edit_file YA con un cambio concreto al archivo.".to_string(),
+            ..Default::default()
+        });
+    } else if r.spec.is_inspect_task()
+        && (r.turn_budget.exhausted() || r.turn_budget.inspection_exhausted())
+        && !st.search_nudge_sent
+    {
+        st.search_nudge_sent = true;
+        r.messages.push(ChatMessage {
+            role: "user".to_string(),
+            content: "Inspección suficiente. No llames más herramientas; responde ahora con una valoración concreta en español.".to_string(),
+            ..Default::default()
+        });
+    }
+
+    if r.spec.is_file_task()
+        && !r.trust
+        && trailing_search_steps(&r.steps) >= 6
+        && !estarus_rules::turn_intent::steps_contain_successful_file_mutation(&r.steps)
+    {
+        // Fase de plan: «demasiadas lecturas» empuja la propuesta del plan.
+        if planning {
+            r.messages.push(ChatMessage {
+                role: "user".to_string(),
+                content: "Exploración suficiente. Propone el plan en español con <!--PLAN-->; no llames más herramientas.".to_string(),
+                ..Default::default()
+            });
+        } else {
+            r.messages.push(ChatMessage {
+                role: "user".to_string(),
+                content: "Demasiadas lecturas seguidas sin editar. PROHIBIDO read_file/grep. Llama apply_patch AHORA.".to_string(),
+                ..Default::default()
+            });
+        }
+    }
+
+    estarus_rules::runtime_helpers::sync_spec_target_from_steps(&mut r.spec, &r.steps);
+    r.ctx.task_spec = Some(r.spec.clone());
+
+    // El disco es la verdad: artículo cerrado con solo residuos → finalizar
+    // AHORA, no otra ronda contra un documento ya cerrado.
+    let (new_steps, cerrado) = crate::agent::finalize::finalize_closed_artifact(&r.spec, &r.steps);
+    if cerrado {
+        r.steps = new_steps;
+        if r.steps.last().map(|s| s.name.as_str()) == Some("finalizar") {
+            let mut ultimo = r.steps.last().unwrap().clone();
+            annotate_and_emit_tool_step(
+                &mut ultimo,
+                "finalizar",
+                "{}",
+                &r.ctx,
+                services.budget,
+                services.persist,
+            );
+            *r.steps.last_mut().unwrap() = ultimo;
+        }
+    }
+
+    if estarus_rules::done::task_done(&r.spec, &r.steps) {
+        return turn_finish_out(&final_recap(&r.messages, &r.steps, &r.spec), "done", true);
+    }
+
+    if r.spec.is_file_task()
+        && estarus_rules::turn_intent::steps_contain_successful_file_mutation(&r.steps)
+    {
+        let reason = estarus_rules::salvage::incomplete_mutation_reason(&r.spec, &r.steps);
+        if !reason.is_empty() {
+            if r.trust {
+                return turn_finish_out(
+                    &estarus_rules::done::honest_stop_message(&r.spec, &r.steps, &reason),
+                    "failed",
+                    false,
+                );
+            }
+            if st.incomplete_mutation_nudges < MAX_INCOMPLETE_MUTATION_NUDGES {
+                st.incomplete_mutation_nudges += 1;
+                let mut nudge = format!(
+                    "{reason} Prohibido responder «Hecho». Sigue con apply_patch hasta completarlo. Prohibido scene.js."
+                );
+                if estarus_rules::salvage::prompt_wants_launcher_expansion(&r.spec.display_prompt())
+                {
+                    nudge.push_str("\\n");
+                    nudge.push_str(&estarus_rules::salvage::launcher_patch_nudge(
+                        &estarus_rules::done::resolve_target_file(&r.spec, &r.steps),
+                    ));
+                }
+                r.messages.push(ChatMessage {
+                    role: "user".to_string(),
+                    content: nudge,
+                    ..Default::default()
+                });
+                return turn_continue();
+            }
+            return turn_finish_out(
+                &estarus_rules::done::honest_stop_message(&r.spec, &r.steps, &reason),
+                "failed",
+                false,
+            );
+        }
+    }
     turn_continue()
 }
 
