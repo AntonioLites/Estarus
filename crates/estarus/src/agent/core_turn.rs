@@ -742,6 +742,602 @@ pub fn persist_and_emit_tool_steps(
 }
 
 // ---------------------------------------------------------------------------
+// Filtros de herramientas por spec (agent_policy.go) y ramas del runner
+// ---------------------------------------------------------------------------
+
+/// `filterOpenAITools`: la superficie visible del turno según el spec
+/// (inspección = solo lectura y capturas; Modificación apagada / plan sin
+/// aprobar = sin mutantes; tarea de archivo sin shell = shell fuera salvo
+/// demostración pedida).
+pub fn filter_open_ai_tools(
+    spec: &TaskSpec,
+    tools: &[serde_json::Value],
+    computer_names: &[&str],
+) -> Vec<serde_json::Value> {
+    use super::tools::{TOOL_SHELL_CMD, TOOL_SHELL_POWERSHELL};
+    use crate::agent::policy::tool_is_mutating;
+    use estarus_rules::natives::{
+        normalize_native_tool_name, NATIVE_TOOL_FIND, NATIVE_TOOL_GREP, NATIVE_TOOL_LIST_DIR,
+        NATIVE_TOOL_READ_FILE, NATIVE_TOOL_RUN_CMD, NATIVE_TOOL_RUN_POWERSHELL,
+    };
+
+    let fn_name = |t: &serde_json::Value| -> String {
+        t.get("function")
+            .and_then(|f| f.get("name"))
+            .and_then(|n| n.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    if spec.is_inspect_task() {
+        let mut out = Vec::with_capacity(4);
+        for t in tools {
+            let name = fn_name(t);
+            if computer_names.contains(&name.as_str())
+                || name == "web_search"
+                || name == "web_fetch"
+            {
+                out.push(t.clone());
+                continue;
+            }
+            if matches!(
+                normalize_native_tool_name(&name).as_str(),
+                NATIVE_TOOL_READ_FILE | NATIVE_TOOL_LIST_DIR | NATIVE_TOOL_GREP | NATIVE_TOOL_FIND
+            ) {
+                out.push(t.clone());
+            }
+        }
+        return out;
+    }
+    if spec.edits_disabled {
+        // Interruptor «Modificación» apagado: ni mutantes ni comandos en
+        // background (task_start cuenta como mutación).
+        return tools
+            .iter()
+            .filter(|t| !tool_is_mutating(&fn_name(t)))
+            .cloned()
+            .collect();
+    }
+    if spec.plan_mode && !spec.plan_approved {
+        // Plan mode: solo lectura hasta la aprobación. Un subconjunto vacío
+        // NO vuelve a la lista completa: lista vacía y el modelo propone.
+        return tools
+            .iter()
+            .filter(|t| !tool_is_mutating(&fn_name(t)))
+            .cloned()
+            .collect();
+    }
+    if spec.allow_shell || !spec.is_file_task() {
+        return tools.to_vec();
+    }
+    let mut out: Vec<serde_json::Value> = Vec::with_capacity(tools.len());
+    for t in tools {
+        let name = normalize_native_tool_name(&fn_name(t));
+        if matches!(
+            name.as_str(),
+            NATIVE_TOOL_RUN_POWERSHELL
+                | NATIVE_TOOL_RUN_CMD
+                | TOOL_SHELL_POWERSHELL
+                | TOOL_SHELL_CMD
+        ) {
+            // v0.1.79 (B3/C2): si el usuario pidió DEMOSTRAR ejecutando, la
+            // herramienta no se oculta; el veto shell-como-editor sigue vivo.
+            if spec.execution_expected {
+                out.push(t.clone());
+            }
+            continue;
+        }
+        out.push(t.clone());
+    }
+    if out.is_empty() {
+        return tools.to_vec();
+    }
+    out
+}
+
+/// `spanishPlan` con el provider como seam: si el plan propuesto está en
+/// inglés, UNA llamada lo traduce (el plan al usuario SIEMPRE en español).
+pub fn spanish_plan_with(
+    ctx: &TurnContext,
+    plan: estarus_rules::plan::PlanProposal,
+    complete_tools: CompleteToolsSeam<'_>,
+) -> estarus_rules::plan::PlanProposal {
+    use estarus_rules::chat_result::looks_primarily_english;
+    use estarus_rules::plan::{extract_plan_from_content, plan_display_text};
+    let src = plan_display_text(&plan);
+    if src.trim().is_empty() || !looks_primarily_english(&src) {
+        return plan;
+    }
+    if ctx.is_cancelled() {
+        return plan;
+    }
+    let messages = vec![
+        ChatMessage {
+            role: "system".to_string(),
+            content: "Traduce al español el plan del usuario. Conserva el significado, las listas, las rutas de archivo y los nombres propios. Devuelve SOLO un bloque `<!--PLAN-->` con: Obxectivo, Pasos (uno por línea, cada uno empezando con -) y Archivos (rutas, una por línea). Sin comentarios fuera del bloque.".to_string(),
+            ..Default::default()
+        },
+        ChatMessage {
+            role: "user".to_string(),
+            content: src.clone(),
+            ..Default::default()
+        },
+    ];
+    let Ok(result) = complete_tools(ctx, "", &messages) else {
+        return plan;
+    };
+    let out = estarus_rules::tool_parse::strip_tool_calls_from_content(&result.content);
+    let out = out.trim().to_string();
+    if out.is_empty() || out == src {
+        return plan;
+    }
+    extract_plan_from_content(&out)
+}
+
+/// Los servicios del `App` que consumen las ramas del runner. F8 conecta las
+/// closures a los stores reales; `none()` reproduce la rama sin App.
+pub struct RoundServices<'a> {
+    /// `agentProvider().CompleteTools` (spanishPlan, reviewer, resumen final).
+    pub complete_tools: CompleteToolsSeam<'a>,
+    /// El store de conversaciones (plan por sesión).
+    pub cowork: &'a crate::stores::cowork::CoworkStore,
+    /// El gate de aprobaciones del plan.
+    pub plan_gate: &'a super::plan::PlanApprovalGate,
+    /// El presupuesto del turno (nota de mutaciones).
+    pub budget: &'a super::search_budget::SearchTurnBudget,
+    /// La persistencia de pasos en vivo (None = tests sin App).
+    pub persist: Option<&'a crate::stores::cowork::CoworkStore>,
+    /// `forceRewriteCorruptedHTML` (F8); None = no-op.
+    pub force_rewrite: Option<super::salvage_app::ForceRewriteSeam<'a>>,
+    /// El despacho de herramientas para el salvage de Pensó (F8); None =
+    /// la rama `a == nil` del Go (escritura directa).
+    pub dispatch: Option<super::salvage_app::ToolDispatch<'a>>,
+}
+
+/// `roundWithoutCalls`: la ronda cuyo resultado no trajo llamadas de
+/// herramienta. Clarify, propuesta de plan, cierre por TaskDone, goal
+/// reviewer, frenos de archivo abierto, rescates del harness y nudges.
+pub fn round_without_calls<'a>(
+    r: &mut CoreTurnRunner,
+    result: &ChatToolsResult,
+    _planning: bool,
+    services: &'a mut RoundServices<'a>,
+) -> TurnOutcome {
+    use estarus_rules::chat_result::{
+        finalize_assistant_text, looks_like_asks_to_continue, looks_like_intent_to_start_work,
+        looks_like_work_narration, take_user_recap,
+    };
+    use estarus_rules::goal::{goal_continue_nudge, should_retract_and_continue};
+    use estarus_rules::loop_helpers::cursor_style_user_summary;
+    use estarus_rules::plan::{
+        extract_plan_from_content, plan_approval_exec_nudge, plan_display_text,
+    };
+    use estarus_rules::reviewer::{
+        decide_goal_reviewer_action, goal_reviewer_nudge, model_stopped,
+        parse_goal_reviewer_result, GoalReviewerAction,
+    };
+    use estarus_rules::salvage::should_keep_file_nudging;
+    use estarus_rules::task_spec::ensure_canonical_html_target;
+    use estarus_rules::tool_parse::strip_tool_calls_from_content;
+    use estarus_rules::types::{
+        MAX_EMPTY_NUDGES, MAX_GOAL_CONTINUE_NUDGES, MAX_INSPECT_ROUNDS, MAX_THOUGHT_ONLY_ROUNDS,
+    };
+
+    const NUDGE_TRAS_ASK: &str = "Tu último mensaje anuncia el trabajo pero no has ejecutado ninguna herramienta todavía. Continúa la tarea que pidió el usuario en su respuesta: usa las herramientas necesarias (list_dir, read_file, write_file, run_powershell…) y termínala de verdad.";
+
+    let st = &mut r.st;
+    st.thought_only_rounds += 1;
+    let visible = strip_tool_calls_from_content(&result.content);
+    let final_res = finalize_assistant_text(visible.trim(), &r.last_reasoning);
+    let mut recap = take_user_recap(&final_res.content);
+    // Una ristra degenerada («(1,1)/(1,-1)…» ×90) JAMÁS es recap.
+    recap = estarus_rules::chat_result::strip_degenerate_loop(&recap);
+
+    // Tras una ask_user respondida, un stop de SOLO TEXTO sin herramientas
+    // desde entonces es el ANUNCIO del trabajo, no un resultado (bug 06/10).
+    if st.ask_answered
+        && r.steps.len() as i32 == st.ask_answered_at_steps
+        && st.empty_nudges < MAX_EMPTY_NUDGES
+    {
+        st.empty_nudges += 1;
+        r.messages.push(ChatMessage {
+            role: "user".to_string(),
+            content: NUDGE_TRAS_ASK.to_string(),
+            ..Default::default()
+        });
+        return turn_continue();
+    }
+
+    if r.spec.kind == TaskKind::Clarify && !st.ask_answered {
+        if recap.trim().is_empty() {
+            recap = clarify_after_incomplete_work(&r.history, &r.spec, &r.steps);
+        }
+        return turn_finish_out(&recap, "clarify", true);
+    }
+
+    // Plan mode: el modelo dejó de llamar herramientas → propuso el plan.
+    if r.spec.plan_mode && !r.spec.plan_approved {
+        let plan = extract_plan_from_content(&final_res.content);
+        let plan = spanish_plan_with(&r.ctx, plan, services.complete_tools);
+        let plan_step = AgentToolStep {
+            name: "plan".to_string(),
+            title: "Plan propuesto".to_string(),
+            content: plan_display_text(&plan),
+            ..Default::default()
+        };
+        r.steps.push(plan_step);
+        let mut ultimo = r.steps.last_mut().unwrap().clone();
+        annotate_and_emit_tool_step(
+            &mut ultimo,
+            "plan",
+            "{}",
+            &r.ctx,
+            services.budget,
+            services.persist,
+        );
+        *r.steps.last_mut().unwrap() = ultimo;
+        super::plan::persist_session_plan(services.cowork, &r.turn_goal.session_id, &plan, false);
+        let approved = super::plan::await_plan_approval(
+            services.plan_gate,
+            Some(services.cowork),
+            super::turn_context::can_emit_events(),
+            &r.turn_goal.session_id,
+            &r.turn_goal.turn_id,
+            &plan,
+            || r.ctx.is_cancelled(),
+            0,
+        );
+        let Ok(approved) = approved else {
+            return turn_finish_out(
+                &estarus_rules::done::honest_stop_message(
+                    &r.spec,
+                    &r.steps,
+                    "la aprobación del plan no está disponible",
+                ),
+                "failed",
+                false,
+            );
+        };
+        if !approved {
+            // Rechazo no es un fallo: es una pausa interactiva.
+            super::plan::clear_pending_plan(services.cowork, &r.turn_goal.session_id);
+            return turn_direct_out(
+                "Plan rechazado. Cuéntame qué ajustar o repite la petición.",
+                None,
+            );
+        }
+        super::plan::persist_session_plan(services.cowork, &r.turn_goal.session_id, &plan, true);
+        r.spec.plan_approved = true;
+        r.spec.plan_text = plan.raw.trim().to_string();
+        r.spec.goal_mode = true; // la ejecución del plan corre sin pausas
+        r.ctx.task_spec = Some(r.spec.clone());
+        r.openai_tools = filter_open_ai_tools(&r.spec, &r.step_tools, &[]);
+        st.thought_only_rounds = 0;
+        st.empty_nudges = 0;
+        st.disable_think = false;
+        r.messages.push(ChatMessage {
+            role: "user".to_string(),
+            content: plan_approval_exec_nudge(&plan),
+            ..Default::default()
+        });
+        return turn_continue();
+    }
+
+    // El cierre «done» por TaskDone NO puede adelantar al verificador cuando
+    // el modelo para aquí mismo (turn2-0161).
+    if estarus_rules::done::task_done(&r.spec, &r.steps)
+        && !(r.spec.goal_mode && r.spec.is_file_task() && model_stopped(result))
+    {
+        if recap.trim().is_empty() {
+            recap = cursor_style_user_summary(&r.steps);
+        }
+        if r.spec.goal_mode && looks_like_asks_to_continue(&recap) {
+            recap = cursor_style_user_summary(&r.steps);
+        }
+        return turn_finish_out(&recap, "done", true);
+    }
+
+    // Modo-Zcode: el stop del modelo ES la señal; el reviewer audita antes.
+    if r.spec.goal_mode && r.spec.is_file_task() && model_stopped(result) {
+        let verdict_parsed = crate::agent::reviewer_app::goal_reviewer_messages(
+            &r.spec,
+            &r.steps,
+            &r.messages,
+            &recap,
+        );
+        let verdict_raw = (services.complete_tools)(&r.ctx, &r.model, &verdict_parsed);
+        let (verdict, ok) = match verdict_raw {
+            Ok(content) => (parse_goal_reviewer_result(&content.content), true),
+            Err(_) => (None, false),
+        };
+        let verdict_v = verdict.unwrap_or_default();
+        match decide_goal_reviewer_action(&verdict_v, ok, st.reviewer_rounds) {
+            GoalReviewerAction::Continue => {
+                st.reviewer_rounds += 1;
+                st.empty_nudges = 0;
+                st.thought_only_rounds = 0;
+                r.messages.push(ChatMessage {
+                    role: "user".to_string(),
+                    content: goal_reviewer_nudge(&verdict_v.next_action),
+                    ..Default::default()
+                });
+                return turn_continue();
+            }
+            GoalReviewerAction::TrustStop | GoalReviewerAction::Done => {
+                // El «confiamos en el stop» jamás se salta el disco abierto.
+                if estarus_rules::done::file_task_disk_open(&r.spec, &r.steps) {
+                    st.goal_continue_rounds += 1;
+                    if st.goal_continue_rounds >= MAX_GOAL_CONTINUE_NUDGES {
+                        return turn_finish_out(
+                            &estarus_rules::done::honest_stop_message(&r.spec, &r.steps, "El verificador dio por cerrado el archivo, pero seguía incompleto en disco. Puedes enviar «continúa» para reintentar."),
+                            "failed",
+                            false,
+                        );
+                    }
+                    r.messages.push(ChatMessage {
+                        role: "user".to_string(),
+                        content: goal_continue_nudge(&r.spec, &r.steps),
+                        ..Default::default()
+                    });
+                    return turn_continue();
+                }
+                // orbe-partículas: el anuncio sin parche se empuja igual.
+                if looks_like_work_narration(&recap) || looks_like_intent_to_start_work(&recap) {
+                    st.goal_continue_rounds += 1;
+                    if st.goal_continue_rounds >= MAX_GOAL_CONTINUE_NUDGES {
+                        return turn_finish_out(
+                            &estarus_rules::done::honest_stop_message(&r.spec, &r.steps, "El modelo anunció un cambio y se paró sin ejecutarlo. Puedes enviar «continúa» para reintentar."),
+                            "failed",
+                            false,
+                        );
+                    }
+                    r.messages.push(ChatMessage {
+                        role: "user".to_string(),
+                        content: goal_continue_nudge(&r.spec, &r.steps),
+                        ..Default::default()
+                    });
+                    return turn_continue();
+                }
+                if recap.trim().is_empty() {
+                    recap = cursor_style_user_summary(&r.steps);
+                }
+                if looks_like_asks_to_continue(&recap) {
+                    recap = cursor_style_user_summary(&r.steps);
+                }
+                return turn_finish_out(&recap, "done", true);
+            }
+        }
+    }
+
+    if r.spec.goal_mode
+        && r.spec.is_file_task()
+        && should_retract_and_continue(&r.spec, &recap, &r.steps, &r.history, &r.prompt)
+    {
+        // Modo Objetivo: no nos rendimos mientras el objetivo no se cumple.
+        st.goal_continue_rounds += 1;
+        if st.goal_continue_rounds >= MAX_GOAL_CONTINUE_NUDGES {
+            return turn_finish_out(
+                &estarus_rules::done::honest_stop_message(&r.spec, &r.steps, "El modelo se quedó empujando el objetivo sin completarlo en disco. Puedes enviar «continúa» para reintentar."),
+                "failed",
+                false,
+            );
+        }
+        st.empty_nudges += 1;
+        r.messages.push(ChatMessage {
+            role: "user".to_string(),
+            content: goal_continue_nudge(&r.spec, &r.steps),
+            ..Default::default()
+        });
+        return turn_continue();
+    }
+
+    if !r.spec.is_file_task() {
+        // Archivo en construcción manifiestamente abierto (neuro-viz).
+        if !r.spec.plan_mode
+            && estarus_rules::turn_intent::file_build_visibly_open(&r.prompt, &r.history, &r.steps)
+        {
+            if st.empty_nudges < MAX_EMPTY_NUDGES {
+                st.empty_nudges += 1;
+                let nudge = super::harness::continue_file_build_nudge(&r.steps);
+                r.messages.push(ChatMessage {
+                    role: "user".to_string(),
+                    content: nudge,
+                    ..Default::default()
+                });
+                return turn_continue();
+            }
+            return turn_finish_out(
+                &estarus_rules::done::honest_stop_message(
+                    &r.spec,
+                    &r.steps,
+                    "El archivo en construcción seguía manifiestamente abierto.",
+                ),
+                "failed",
+                false,
+            );
+        }
+        if !recap.trim().is_empty() {
+            // org2-0163 (2.ª vez): solo queda «pidió cambios y no hizo ninguno».
+            if r.spec.mutation_expected
+                && !estarus_rules::turn_intent::steps_contain_successful_file_mutation(&r.steps)
+            {
+                return turn_finish_out(
+                    "",
+                    "La petición requería cambios en disco, pero el modelo solo devolvió texto.",
+                    false,
+                );
+            }
+            return turn_finish_out(&recap, "done", true);
+        }
+        if r.spec.is_inspect_task() {
+            st.disable_think = true;
+            if st.inspect_rounds >= MAX_INSPECT_ROUNDS {
+                return turn_finish_out(
+                    "No pude generar una valoración fiable del archivo. La lectura sí terminó; vuelve a intentarlo con otro modelo.",
+                    "failed",
+                    false,
+                );
+            }
+            r.messages.push(ChatMessage {
+                role: "user".to_string(),
+                content: "Tu salida anterior era razonamiento interno. Responde directamente en español con la valoración final y sin herramientas.".to_string(),
+                ..Default::default()
+            });
+            return turn_continue();
+        }
+    }
+
+    // Modo confianza: el stop del modelo ES el fin del turno.
+    if r.trust {
+        return turn_finish_out(
+            &estarus_rules::done::honest_stop_message(
+                &r.spec,
+                &r.steps,
+                "El modelo cerró el turno sin completar la tarea. Envía «continúa» para reintentar.",
+            ),
+            "failed",
+            false,
+        );
+    }
+    st.empty_nudges += 1;
+    // No se devuelven planes largos en inglés al contexto (refuerzan el stall).
+    if !r.trust && st.empty_nudges >= 1 && r.spec.is_file_task() {
+        ensure_canonical_html_target(&mut r.spec);
+        r.ctx.task_spec = Some(r.spec.clone());
+        if let Some(force_rewrite) = services.force_rewrite {
+            let rewritten = force_rewrite(&r.spec);
+            if !rewritten.is_empty() {
+                for paso in rewritten {
+                    let nombre = paso.name.clone();
+                    r.steps.push(paso.clone());
+                    let mut ultimo = paso;
+                    annotate_and_emit_tool_step(
+                        &mut ultimo,
+                        &nombre,
+                        "{}",
+                        &r.ctx,
+                        services.budget,
+                        services.persist,
+                    );
+                    *r.steps.last_mut().unwrap() = ultimo;
+                    r.messages.push(ChatMessage {
+                        role: "tool".to_string(),
+                        name: nombre,
+                        content: r.steps.last().unwrap().content.clone(),
+                        ..Default::default()
+                    });
+                }
+                st.empty_nudges = 0;
+                st.thought_only_rounds = 0;
+                let nudge = super::harness::continue_file_build_nudge(&r.steps);
+                r.messages.push(ChatMessage {
+                    role: "user".to_string(),
+                    content: nudge,
+                    ..Default::default()
+                });
+                return turn_continue();
+            }
+        }
+        // Model dumped a music/JS plan into Pensó — harness applies one chunk.
+        let patched = crate::agent::salvage_app::harness_apply_thought_chunk(
+            &r.spec,
+            &r.last_reasoning,
+            services.dispatch.as_deref_mut(),
+        );
+        if !patched.is_empty() {
+            for paso in patched {
+                let nombre = paso.name.clone();
+                r.steps.push(paso.clone());
+                let mut ultimo = paso;
+                annotate_and_emit_tool_step(
+                    &mut ultimo,
+                    &nombre,
+                    "{}",
+                    &r.ctx,
+                    services.budget,
+                    services.persist,
+                );
+                *r.steps.last_mut().unwrap() = ultimo;
+                r.messages.push(ChatMessage {
+                    role: "tool".to_string(),
+                    name: nombre,
+                    content: r.steps.last().unwrap().content.clone(),
+                    ..Default::default()
+                });
+            }
+            st.empty_nudges = 0;
+            st.thought_only_rounds = 0;
+            let nudge = super::harness::continue_file_build_nudge(&r.steps);
+            r.messages.push(ChatMessage {
+                role: "user".to_string(),
+                content: nudge,
+                ..Default::default()
+            });
+            return turn_continue();
+        }
+    }
+    if st.thought_only_rounds >= MAX_THOUGHT_ONLY_ROUNDS {
+        if r.spec.goal_mode && !estarus_rules::done::task_done(&r.spec, &r.steps) {
+            // Modo Objetivo: seguimos empujando con freno contado.
+            st.goal_continue_rounds += 1;
+            if st.goal_continue_rounds >= MAX_GOAL_CONTINUE_NUDGES {
+                return turn_finish_out(
+                    &estarus_rules::done::honest_stop_message(&r.spec, &r.steps, "El modelo se quedó empujando el objetivo sin completarlo en disco. Puedes enviar «continúa» para reintentar."),
+                    "failed",
+                    false,
+                );
+            }
+            r.messages.push(ChatMessage {
+                role: "user".to_string(),
+                content: goal_continue_nudge(&r.spec, &r.steps),
+                ..Default::default()
+            });
+            return turn_continue();
+        }
+        return turn_finish_out(
+            &estarus_rules::done::honest_stop_message(&r.spec, &r.steps, "El modelo se quedó pensando sin llamar herramientas. Pare para no llenar el contexto."),
+            "failed",
+            false,
+        );
+    }
+    if !r.trust && st.thought_only_rounds >= 2 {
+        st.disable_think = true;
+    }
+    if st.empty_nudges >= MAX_EMPTY_NUDGES {
+        if (should_keep_file_nudging(&r.spec, &r.steps) || r.spec.goal_mode)
+            && st.thought_only_rounds < MAX_THOUGHT_ONLY_ROUNDS
+        {
+            let mut nudge =
+                estarus_rules::runtime_helpers::force_tool_nudge(&r.spec, st.thought_only_rounds);
+            if r.spec.goal_mode {
+                nudge = goal_continue_nudge(&r.spec, &r.steps);
+            }
+            r.messages.push(ChatMessage {
+                role: "user".to_string(),
+                content: nudge,
+                ..Default::default()
+            });
+            return turn_continue();
+        }
+        return turn_finish_out(
+            &estarus_rules::done::honest_stop_message(
+                &r.spec,
+                &r.steps,
+                "El modelo dejó de usar herramientas sin terminar el archivo.",
+            ),
+            "failed",
+            false,
+        );
+    }
+    let nudge = estarus_rules::runtime_helpers::force_tool_nudge(&r.spec, st.empty_nudges);
+    r.messages.push(ChatMessage {
+        role: "user".to_string(),
+        content: nudge,
+        ..Default::default()
+    });
+    turn_continue()
+}
+
+// ---------------------------------------------------------------------------
 // El cierre del turno: finishTurn (agent_core_turn_runner.go)
 // ---------------------------------------------------------------------------
 

@@ -15,6 +15,9 @@ use estarus_rules::types::{AgentToolStep, TaskSpec};
 /// paso (el `executeNativeToolContext` de Go, con permisos, hooks y bitácora).
 pub type ToolDispatch<'a> = &'a mut dyn FnMut(&str, &str) -> AgentToolStep;
 
+/// El seam de `forceRewriteCorruptedHTML` del orquestador (F8).
+pub type ForceRewriteSeam<'a> = &'a dyn Fn(&TaskSpec) -> Vec<AgentToolStep>;
+
 /// `harnessApplyThoughtChunk`.
 pub fn harness_apply_thought_chunk(
     spec: &TaskSpec,
