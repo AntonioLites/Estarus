@@ -44,6 +44,7 @@ pub mod turn_state;
 pub mod undo;
 pub mod web_search;
 pub mod wire;
+pub mod wires;
 
 /// Un recambio de texto (en Go, `textReplacement` de agent_native_tools.go;
 /// lo comparten la edición por anclas y el pi-style).

@@ -92,7 +92,7 @@ pub fn parse_context_overflow(err: &str) -> (i64, i64) {
 
 /// `translateProviderAPIError` (wires/helpers.go): el mensaje humano de un
 /// error JSON estilo OpenAI, o "" si no lo hay.
-fn translate_provider_api_error(raw: &str) -> String {
+pub fn translate_provider_api_error_for_wires(raw: &str) -> String {
     #[derive(serde::Deserialize, Default)]
     struct ErrDetail {
         #[serde(default)]
@@ -171,7 +171,7 @@ pub fn user_facing_motor_error(err: &str) -> String {
     if looks_like_context_overflow(err) {
         return "El contexto del modelo se llenó. Recorté el historial; si sigue, abre un chat nuevo.".to_string();
     }
-    let translated = translate_provider_api_error(err);
+    let translated = translate_provider_api_error_for_wires(err);
     if !translated.is_empty() {
         return translated;
     }
