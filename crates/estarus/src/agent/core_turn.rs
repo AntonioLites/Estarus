@@ -1438,8 +1438,8 @@ pub fn round_with_calls(
     computer_names: &[String],
     model_vision: bool,
 ) -> TurnOutcome {
-    use super::native_tools::tool_fail;
     use super::tools::{TOOL_SHELL_CMD, TOOL_SHELL_POWERSHELL};
+    use crate::agent::native_tools::tool_fail;
     use estarus_rules::loop_helpers::{
         last_write_path_from_steps, sanitize_tool_calls_for_history, trailing_search_steps,
     };
@@ -3283,6 +3283,210 @@ mod tests {
         assert!(looks_like_image_rejection("invalid modalit"));
         assert!(!looks_like_image_rejection("no hay imágenes en el turno"));
         assert!(!looks_like_image_rejection(""));
+    }
+
+    /// Provider scriptado (el `scriptedAgentProvider` de los tests Go).
+    struct ScriptedProvider {
+        results: std::sync::Mutex<Vec<ChatToolsResult>>,
+        llamadas: usize,
+    }
+    impl ScriptedProvider {
+        fn tool_call(name: &str, args: serde_json::Value) -> ChatToolsResult {
+            ChatToolsResult {
+                tool_calls: vec![estarus_rules::types_chat::ChatToolCall {
+                    id: "c1".into(),
+                    call_type: "function".into(),
+                    index: 0,
+                    function: estarus_rules::types_chat::ChatToolCallFunction {
+                        name: name.into(),
+                        arguments: args.to_string(),
+                    },
+                }],
+                finish_reason: "tool_calls".into(),
+                ..Default::default()
+            }
+        }
+    }
+    impl Default for ScriptedProvider {
+        fn default() -> Self {
+            Self {
+                results: std::sync::Mutex::new(Vec::new()),
+                llamadas: 0,
+            }
+        }
+    }
+    impl crate::agent::provider_adapter::ProviderAdapter for ScriptedProvider {
+        fn complete(
+            &mut self,
+            _ctx: &TurnContext,
+            _model: &str,
+            _messages: &[ChatMessage],
+            _temperature: f64,
+            _max_tokens: i32,
+        ) -> Result<estarus_rules::chat_result::ChatResult, String> {
+            Ok(estarus_rules::chat_result::ChatResult::default())
+        }
+        fn complete_tools(
+            &mut self,
+            _ctx: &TurnContext,
+            _model: &str,
+            _messages: &[ChatMessage],
+            _tools: &[serde_json::Value],
+            _temperature: f64,
+            _max_tokens: i32,
+            _tool_choice: &str,
+        ) -> Result<ChatToolsResult, String> {
+            self.llamadas += 1;
+            let mut q = self.results.lock().unwrap();
+            if q.is_empty() {
+                return Ok(ChatToolsResult {
+                    content: String::new(),
+                    finish_reason: "stop".into(),
+                    ..Default::default()
+                });
+            }
+            Ok(q.remove(0))
+        }
+    }
+
+    #[test]
+    fn test_v2_write_file_end_to_end() {
+        // Espejo de TestV2WriteFileEndToEnd: el lazo con un provider scriptado
+        // escribe index.html (ruta relativa contra la carpeta de trabajo) y
+        // cierra «done» con el recap.
+        let dir = crate::tests_support::temp_dir("core_e2e");
+        let mut provider = ScriptedProvider::default();
+        provider
+            .results
+            .lock()
+            .unwrap()
+            .push(ScriptedProvider::tool_call(
+                estarus_rules::natives::NATIVE_TOOL_WRITE_FILE,
+                serde_json::json!({
+                    "path": "index.html",
+                    "content": "<!DOCTYPE html><html><body><h1>Hola</h1></body></html>"
+                }),
+            ));
+        provider.results.lock().unwrap().push(ChatToolsResult {
+            content: "Listo. Creé index.html con un saludo en la carpeta de trabajo.".into(),
+            finish_reason: "stop".into(),
+            ..Default::default()
+        });
+
+        let policy =
+            crate::agent::policy::AgentPolicyStore::at_path(std::path::PathBuf::from(&dir));
+        let cowork = crate::stores::cowork::CoworkStore::with_dir(std::path::PathBuf::from(&dir));
+        let plan_gate = crate::agent::plan::PlanApprovalGate::new();
+        let dir_for_root = dir.clone();
+        let mut services = CoreTurnServices {
+            provider: &mut provider,
+            execute_batch: &mut |ctx: &TurnContext,
+                                 calls: &[estarus_rules::types_chat::ChatToolCall],
+                                 _session_tools: &[String],
+                                 _fallback: &str,
+                                 _skip_exec: bool,
+                                 _permission: &str|
+             -> Vec<AgentToolStep> {
+                // El despacho mínimo del test: write_file real contra la raíz.
+                let mut out = Vec::new();
+                for call in calls {
+                    let name =
+                        estarus_rules::natives::normalize_native_tool_name(&call.function.name);
+                    if name == estarus_rules::natives::NATIVE_TOOL_WRITE_FILE {
+                        if let Ok(args) =
+                            serde_json::from_str::<serde_json::Value>(&call.function.arguments)
+                        {
+                            let raw = args["path"].as_str().unwrap_or_default();
+                            let content = args["content"].as_str().unwrap_or_default();
+                            let path = ctx.turn_root.clone().unwrap_or_default()
+                                + "\\"
+                                + raw.trim_start_matches(['\\', '/']);
+                            if std::fs::write(&path, content).is_ok() {
+                                out.push(AgentToolStep {
+                                    name: name.clone(),
+                                    title: "Escribir archivo".into(),
+                                    content: format!(
+                                        "Archivo escrito correctamente: {}\nRuta: {}",
+                                        raw, path
+                                    ),
+                                    preview: Some(raw.to_string()),
+                                    ..Default::default()
+                                });
+                                continue;
+                            }
+                        }
+                    }
+                    out.push(crate::agent::native_tools::tool_fail(
+                        &name,
+                        "no soportada en el test",
+                    ));
+                }
+                out
+            },
+            dispatch_tool: &mut |_ctx: &TurnContext,
+                                 _name: &str,
+                                 _args: &str,
+                                 _tools: &[String]|
+             -> AgentToolStep {
+                crate::agent::native_tools::tool_fail("noop", "no soportada en el test")
+            },
+            dispatch_salvage: None,
+            cowork: &cowork,
+            policy: &policy,
+            plan_gate: &plan_gate,
+            undo: None,
+            workspace_root_for_session: &move |_| dir_for_root.clone(),
+            step_tools: crate::agent::tools_kit::openai_tools_for_session(&Default::default()),
+            computer_names: &[],
+            model_vision: false,
+            ctx_window: 131072,
+            round_limit: 12,
+            trust: false,
+            run_code_offered: false,
+            computer_use_on: false,
+            skills_block: String::new(),
+            instructions_block: String::new(),
+            bridge_footer: String::new(),
+            remote_footer_text: None,
+            data_dir: dir.clone(),
+            finalize_todos: None,
+            reset_plan: None,
+            write_transcript: None,
+            emit_final: None,
+            notify_changes: None,
+            force_rewrite: None,
+        };
+
+        let turn_goal = estarus_rules::types::AgentTurnOptions {
+            session_id: "session-harness".into(),
+            turn_id: "turn-harness".into(),
+            ..Default::default()
+        };
+        let out = run_core_turn(
+            &mut services,
+            "fake-model",
+            "Créame un html con un h1 que diga Hola",
+            &[],
+            &crate::agent::tools::native_loop_session_tools()
+                .into_iter()
+                .map(String::from)
+                .collect::<Vec<String>>(),
+            "full",
+            &[],
+            turn_goal,
+        );
+        assert!(out.err.is_none(), "turno falló: {:?}", out.err);
+        assert!(out.content.contains("Listo"), "recap: {}", out.content);
+        let path = format!("{dir}\\index.html");
+        let data = std::fs::read_to_string(&path).expect("el archivo debía existir");
+        assert!(data.contains("<h1>Hola</h1>"), "contenido: {data}");
+        assert!(
+            estarus_rules::turn_intent::steps_contain_successful_file_mutation(&out.steps),
+            "falta el paso de escritura"
+        );
+        // El disco es la verdad: tras la escritura completa, TaskDone cierra
+        // el turno sin gastar otra ronda (igual que el Go).
+        assert!(provider.llamadas >= 1, "el provider debía recibir la ronda");
     }
 
     #[test]
