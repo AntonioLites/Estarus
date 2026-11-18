@@ -310,10 +310,13 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
      (276 → F7, shell real windows-sys; `sandbox_windows.go` va con F7/F8).
      `agent_ptc.go` executor (`execRunCodeTool`) va con F8: pide el despacho y
      un runtime JS (candidato `boa_engine`).
-  3. Baterías restantes de frenos y cierre: `TestIncompleteContinueMarkerNudgesEndInHonestStop`,
-     `TestFiveHTMLsStillWork`, `TestAceptacionEscenaVoxelDesdeCero`, los de
+  3. Baterías restantes de frenos y cierre: `TestAceptacionEscenaVoxelDesdeCero`
+     (necesita el voxel scaffold completo del despachador) y los de
      activity/final_summary que tocan la persistencia del App (F8).
-  4. Gates completos (**628 tests workspace** = 324 estarus + 314 rules + 5
+     **En verde tras 6c-III:** también TestIncompleteContinueMarkerNudgesEndInHonestStop
+     (el arnés emula el followup INCOMPLETO del write_file real v2-A1) y
+     TestFiveHTMLsStillWork — las diez baterías de frenos del inventario van en verde.
+  4. Gates completos (**630 tests workspace** = 326 estarus + 314 rules + 5
      runtime + el resto; tsc limpio; vitest 396/396) → commit F5 cerrado → línea.
   *Baterías de frenos ya en verde tras 6c (arnés de aceptación con despachador
   real contra disco):* TestInspectOnlyTurnStopsAtInspectRounds,
