@@ -302,23 +302,26 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
   `ctx.Err()`; `apply_hide_window` en native_tools (la SysProcAttr de Go);
   `AgentPolicyStore::at_path` para tests; los callbacks del gate son
   `ApprovalHooks` (hooks + rulesets los conecta el orquestador).
-  **Pendiente (tras 5f; lo que queda de F5):**
-  1. `agent_bridge_tools.go` (360) — `bridgeSessionFooter`, `remoteWorkshopFooter`,
-     `RemoteHost` completo y los despachos ssh/github (F8 junto con el taller
-     remoto; los pies del system los consume `build_native_agent_messages` vía
-     `remote_footer_text`/`bridge_footer`).
-  2. `agent_plugin_tools.go` (resto: esquema + despacho de plugins).
-  3. `agent_web_search.go` (red → F6 con httpGetLimited) y `agent_exec_tools.go`
+  **Pendiente (tras 6a-6c; lo que queda de F5):**
+  1. Despachos reales del puente (ssh_run/ssh_list/github_api con red y
+     `RemoteSSH` → F8 junto con el taller remoto; los pies y descriptores ya
+     están portados en `bridge.rs` y cableados a `build_native_agent_messages`).
+  2. `agent_web_search.go` (red → F6 con httpGetLimited) y `agent_exec_tools.go`
      (276 → F7, shell real windows-sys; `sandbox_windows.go` va con F7/F8).
      `agent_ptc.go` executor (`execRunCodeTool`) va con F8: pide el despacho y
      un runtime JS (candidato `boa_engine`).
-  4. Las baterías grandes restantes (agent_core_test.go, agent_brakes_*, e2e
-     de frenos). **El test e2e `TestV2WriteFileEndToEnd` YA está en verde**
-     (provider scriptado de dos rondas → `run_core_turn` → escritura real en
-     disco → cierre done por disco): el lazo funciona de punta a punta.
-  5. Gates completos (workspace + tsc + vitest, ambos ya en verde tras 5f:
-     **624 tests workspace** (305 estarus + 314 rules + 5 runtime); tsc limpio;
-     vitest 396/396) → commit F5 cerrado → línea.
+  3. Baterías restantes de frenos y cierre: `TestIncompleteContinueMarkerNudgesEndInHonestStop`,
+     `TestFiveHTMLsStillWork`, `TestAceptacionEscenaVoxelDesdeCero`, los de
+     activity/final_summary que tocan la persistencia del App (F8).
+  4. Gates completos (**628 tests workspace** = 324 estarus + 314 rules + 5
+     runtime + el resto; tsc limpio; vitest 396/396) → commit F5 cerrado → línea.
+  *Baterías de frenos ya en verde tras 6c (arnés de aceptación con despachador
+  real contra disco):* TestInspectOnlyTurnStopsAtInspectRounds,
+  TestIdenticalFailLoopStopsInFourRounds, TestV94EmptyMotorFuse,
+  TestAlternatingSearchAgendaLoopStopsInTenRounds,
+  TestAlternatingSearchAgendaWritesWhenModelWorks,
+  TestAlternatingNudgeRestrictsNextRoundTools,
+  TestV95LengthDisguisedPinchFuse, TestV95SafetyRepetitionBlankCountsAsEmpty.
   *Nota de port nueva:* `CoworkStore::with_session_mut` (mutación de una
   sesión + save, el patrón de persistSessionPlan); la fecha límite del plan
   viaja en MILISEGUNDOS (UnixMilli del Go) — un bug de segundos cazado por el
