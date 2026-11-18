@@ -3054,7 +3054,8 @@ mod tests {
     }
     use estarus_rules::chat_result::finalize_assistant_text;
     use estarus_rules::types::{
-        MAX_INSPECT_ROUNDS, MAX_LAUNCHER_STALL_ROUNDS, MAX_PLAN_EXPLORE_ROUNDS,
+        MAX_IDENTICAL_FAIL_ROUNDS, MAX_INSPECT_ROUNDS, MAX_LAUNCHER_STALL_ROUNDS,
+        MAX_NON_MUTATING_FILE_ROUNDS, MAX_PLAN_EXPLORE_ROUNDS,
     };
     use estarus_rules::types_chat::ChatToolCall;
 
@@ -3509,6 +3510,376 @@ mod tests {
         // El disco es la verdad: tras la escritura completa, TaskDone cierra
         // el turno sin gastar otra ronda (igual que el Go).
         assert!(provider.llamadas >= 1, "el provider debía recibir la ronda");
+    }
+
+    /// El arnés de aceptación (el `acceptanceApp` + `runAcceptanceTurn` de Go):
+    /// servicios mínimos reales (policy/cowork en tempdir) + despachador que
+    /// sabe ejecutar las herramientas del lazo contra el disco.
+    struct Acceptance {
+        dir: String,
+        provider: ScriptedProvider,
+    }
+
+    impl Acceptance {
+        fn new(tag: &str) -> Self {
+            Self {
+                dir: crate::tests_support::temp_dir(tag),
+                provider: ScriptedProvider::default(),
+            }
+        }
+
+        fn script(&mut self, results: Vec<ChatToolsResult>) {
+            *self.provider.results.lock().unwrap() = results;
+        }
+
+        fn tool_call(name: &str, args: serde_json::Value) -> ChatToolsResult {
+            ScriptedProvider::tool_call(name, args)
+        }
+
+        fn run(&mut self, prompt: &str, session_id: &str, turn_id: &str) -> FinishedTurn {
+            let dir = self.dir.clone();
+            let policy =
+                crate::agent::policy::AgentPolicyStore::at_path(std::path::PathBuf::from(&dir));
+            let cowork =
+                crate::stores::cowork::CoworkStore::with_dir(std::path::PathBuf::from(&dir));
+            let plan_gate = crate::agent::plan::PlanApprovalGate::new();
+            let dir_for_root = dir.clone();
+            let dir_for_dispatch = dir.clone();
+            let mut services = CoreTurnServices {
+                provider: &mut self.provider,
+                execute_batch: &mut move |ctx: &TurnContext,
+                                          calls: &[estarus_rules::types_chat::ChatToolCall],
+                                          _tools: &[String],
+                                          _fallback: &str,
+                                          _skip_exec: bool,
+                                          _permission: &str|
+                      -> Vec<AgentToolStep> {
+                    // El despacho mínimo de aceptación: las herramientas del
+                    // lazo contra el disco, como el execNativeToolCore de Go.
+                    calls
+                        .iter()
+                        .map(|call| {
+                            let name = estarus_rules::natives::normalize_native_tool_name(
+                                &call.function.name,
+                            );
+                            let args: serde_json::Value =
+                                serde_json::from_str(&call.function.arguments)
+                                    .unwrap_or_else(|_| serde_json::json!({}));
+                            match name.as_str() {
+                                estarus_rules::natives::NATIVE_TOOL_WRITE_FILE => {
+                                    let raw = args["path"].as_str().unwrap_or_default();
+                                    let content = args["content"].as_str().unwrap_or_default();
+                                    let path = format!(
+                                        "{}\\{}",
+                                        ctx.turn_root.clone().unwrap_or_default(),
+                                        raw.trim_start_matches(['\\', '/'])
+                                    );
+                                    match std::fs::write(&path, content) {
+                                        Ok(()) => AgentToolStep {
+                                            name: name.clone(),
+                                            title: "Escribir archivo".into(),
+                                            content: format!(
+                                                "Archivo escrito correctamente: {}\nRuta: {}",
+                                                raw, path
+                                            ),
+                                            preview: Some(raw.to_string()),
+                                            ..Default::default()
+                                        },
+                                        Err(e) => crate::agent::native_tools::tool_fail(
+                                            &name,
+                                            &format!("no se pudo escribir {}: {}", path, e),
+                                        ),
+                                    }
+                                }
+                                estarus_rules::natives::NATIVE_TOOL_LIST_DIR => {
+                                    let path = args["path"].as_str().unwrap_or_default();
+                                    let mut entries: Vec<String> = Vec::new();
+                                    if let Ok(rd) = std::fs::read_dir(path) {
+                                        for e in rd.flatten() {
+                                            entries
+                                                .push(e.file_name().to_string_lossy().to_string());
+                                        }
+                                    }
+                                    entries.sort();
+                                    AgentToolStep {
+                                        name: name.clone(),
+                                        title: "Listó carpeta".into(),
+                                        content: if entries.is_empty() {
+                                            "carpeta vacía".to_string()
+                                        } else {
+                                            entries.join("\n")
+                                        },
+                                        ..Default::default()
+                                    }
+                                }
+                                estarus_rules::natives::NATIVE_TOOL_READ_FILE => {
+                                    let path = args["path"].as_str().unwrap_or_default();
+                                    match std::fs::read_to_string(path) {
+                                        Ok(data) => AgentToolStep {
+                                            name: name.clone(),
+                                            title: "Leído archivo".into(),
+                                            content: format!("{}\nRuta: {}", data.trim(), path),
+                                            ..Default::default()
+                                        },
+                                        Err(e) => crate::agent::native_tools::tool_fail(
+                                            &name,
+                                            &format!("no se pudo leer {}: {}", path, e),
+                                        ),
+                                    }
+                                }
+                                estarus_rules::natives::NATIVE_TOOL_READ_SKILL => {
+                                    // Catálogo vacío: read_skill siempre falla,
+                                    // como el newTestSkillsStore del Go.
+                                    crate::agent::native_tools::tool_fail(
+                                        &name,
+                                        "la skill no existe en el catálogo",
+                                    )
+                                }
+                                estarus_rules::natives::NATIVE_TOOL_WEB_SEARCH => {
+                                    let q = args["query"].as_str().unwrap_or_default();
+                                    AgentToolStep {
+                                        name: name.clone(),
+                                        title: "Buscó".into(),
+                                        content: format!("resultados para {}", q),
+                                        ..Default::default()
+                                    }
+                                }
+                                estarus_rules::natives::NATIVE_TOOL_TODO_WRITE => AgentToolStep {
+                                    name: name.clone(),
+                                    title: "Agenda".into(),
+                                    content: "Agenda actualizada.".to_string(),
+                                    ..Default::default()
+                                },
+                                _ => crate::agent::native_tools::tool_fail(
+                                    &name,
+                                    "no soportada en el arnés de aceptación",
+                                ),
+                            }
+                        })
+                        .collect()
+                },
+                dispatch_tool: &mut |ctx: &TurnContext,
+                                     name: &str,
+                                     args_json: &str,
+                                     _tools: &[String]| {
+                    // El despacho de UNA herramienta (bootstrap): read_file real.
+                    let name_n = estarus_rules::natives::normalize_native_tool_name(name);
+                    let args: serde_json::Value =
+                        serde_json::from_str(args_json).unwrap_or_else(|_| serde_json::json!({}));
+                    if name_n == estarus_rules::natives::NATIVE_TOOL_READ_FILE {
+                        let path = args["path"].as_str().unwrap_or_default();
+                        if let Ok(data) = std::fs::read_to_string(path) {
+                            return AgentToolStep {
+                                name: name_n.clone(),
+                                title: "Leído archivo".into(),
+                                content: format!("{}\nRuta: {}", data.trim(), path),
+                                ..Default::default()
+                            };
+                        }
+                    }
+                    let _ = ctx;
+                    crate::agent::native_tools::tool_fail(&name_n, "no soportada en el arnés")
+                },
+                dispatch_salvage: None,
+                cowork: &cowork,
+                policy: &policy,
+                plan_gate: &plan_gate,
+                undo: None,
+                workspace_root_for_session: &move |_| dir_for_root.clone(),
+                step_tools: crate::agent::tools_kit::openai_tools_for_session(
+                    &crate::agent::tools_kit::ToolKitOptions {
+                        session_tools: &crate::agent::tools::native_loop_session_tools()
+                            .into_iter()
+                            .map(String::from)
+                            .collect::<Vec<String>>(),
+                        git_defs: crate::agent::tools_kit::git_tool_defs(),
+                        ..Default::default()
+                    },
+                ),
+                computer_names: &[],
+                model_vision: false,
+                ctx_window: 131072,
+                round_limit: 64,
+                trust: false,
+                run_code_offered: false,
+                computer_use_on: false,
+                skills_block: String::new(),
+                instructions_block: String::new(),
+                remote_turn: None,
+                bridge_hosts: Vec::new(),
+                github_account: None,
+                data_dir: dir_for_dispatch.clone(),
+                finalize_todos: None,
+                reset_plan: None,
+                write_transcript: None,
+                emit_final: None,
+                notify_changes: None,
+                force_rewrite: None,
+            };
+            run_core_turn(
+                &mut services,
+                "fake-model",
+                prompt,
+                &[],
+                &crate::agent::tools::native_loop_session_tools()
+                    .into_iter()
+                    .map(String::from)
+                    .collect::<Vec<String>>(),
+                "full",
+                &[],
+                estarus_rules::types::AgentTurnOptions {
+                    session_id: session_id.to_string(),
+                    turn_id: turn_id.to_string(),
+                    ..Default::default()
+                },
+            )
+        }
+    }
+
+    #[test]
+    fn test_inspect_only_turn_stops_at_inspect_rounds() {
+        // Espejo de TestInspectOnlyTurnStopsAtInspectRounds: rondas sin texto
+        // ni llamadas (runes que no llegan al alambre) → el freno de
+        // inspección corta en maxInspectRounds con la parada honesta.
+        let mut acc = Acceptance::new("brake_inspect");
+        std::fs::write(
+            format!("{}\\index.html", acc.dir),
+            "<!DOCTYPE html><html><body><main>Portada simple.</main></body></html>",
+        )
+        .unwrap();
+        acc.script(vec![
+            ChatToolsResult {
+                finish_reason: "stop".into(),
+                generated_runes: 5,
+                ..Default::default()
+            };
+            6
+        ]);
+        let out = acc.run(
+            "revisa el archivo y dime tu opinion",
+            "s-brake-inspect",
+            "t-brake-inspect",
+        );
+        assert!(
+            acc.provider.llamadas as i32 <= MAX_INSPECT_ROUNDS + 2,
+            "la inspección debía cortarse en ≤{} rondas, fueron {}: {:?}",
+            MAX_INSPECT_ROUNDS + 2,
+            acc.provider.llamadas as i32,
+            out.content
+        );
+        assert!(
+            out.content
+                .contains("No pude generar una valoración fiable"),
+            "el corte de inspección debe ser la parada honesta: {:?} / err={:?} / pasos={:?}",
+            out.content,
+            out.err,
+            out.steps
+                .iter()
+                .map(|s| (
+                    s.name.clone(),
+                    s.content.chars().take(40).collect::<String>()
+                ))
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn test_identical_fail_loop_stops_in_four_rounds() {
+        // Espejo de TestIdenticalFailLoopStopsInFourRoundds: la misma llamada
+        // fallida repetida → parada honesta en maxIdenticalFailRounds.
+        let mut acc = Acceptance::new("brake_identical");
+        let stubborn = Acceptance::tool_call(
+            estarus_rules::natives::NATIVE_TOOL_READ_SKILL,
+            serde_json::json!({"name": "html-helper"}),
+        );
+        acc.script(vec![stubborn; 6]);
+        let out = acc.run(
+            "créame una carpeta \"pruebadehtml\" en el escritorio con 5 html diferentes",
+            "s-loop-guard",
+            "t-loop-guard",
+        );
+        assert!(out.err.is_some(), "debe cerrar con parada honesta");
+        assert!(
+            acc.provider.llamadas as i32 <= MAX_IDENTICAL_FAIL_ROUNDS + 1,
+            "el freno dejó correr {} rondas (tope {})",
+            acc.provider.llamadas as i32,
+            MAX_IDENTICAL_FAIL_ROUNDS + 1
+        );
+        assert!(
+            out.content.contains("misma llamada") || out.content.contains("cambia de enfoque"),
+            "cierre esperado por fallos idénticos: {:?}",
+            out.content
+        );
+    }
+
+    #[test]
+    fn test_v94_empty_motor_fuse() {
+        // Espejo de TestV94EmptyMotorFuse: tres respuestas vacías seguidas →
+        // parada honesta del fusible.
+        let mut acc = Acceptance::new("brake_empty");
+        acc.script(vec![ChatToolsResult::default(); 5]);
+        let out = acc.run("créame una web de pruebas", "s-empty", "t-empty");
+        assert!(out.err.is_some());
+        assert!(
+            out.content.contains("respuestas vacías"),
+            "cierre esperado por motor vacío: {:?}",
+            out.content
+        );
+        assert!(
+            acc.provider.llamadas <= 4,
+            "fueron {}",
+            acc.provider.llamadas
+        );
+    }
+
+    #[test]
+    fn test_alternating_search_agenda_loop_stops_in_ten_rounds() {
+        // Espejo de TestAlternatingSearchAgendaLoopStopsInTenRounds: 16 tandas
+        // alternas agenda/búsqueda (consultas nuevas) sin una sola mutación →
+        // el freno de alternancia corta en diez rondas con parada honesta.
+        let mut acc = Acceptance::new("brake_alternating");
+        let mut script = Vec::new();
+        for i in 1..=16i32 {
+            if i % 2 == 1 {
+                script.push(Acceptance::tool_call(
+                    estarus_rules::natives::NATIVE_TOOL_TODO_WRITE,
+                    serde_json::json!({"todos": [{"content": format!("buscar ideas {i}"), "status": "in_progress"}]}),
+                ));
+            } else {
+                script.push(Acceptance::tool_call(
+                    estarus_rules::natives::NATIVE_TOOL_WEB_SEARCH,
+                    serde_json::json!({"query": format!("ideas para html de prueba {i}")}),
+                ));
+            }
+        }
+        acc.script(script);
+        let out = acc.run(
+            "créame una carpeta \"pruebadehtml\" con 5 html diferentes",
+            "s-alter",
+            "t-alter",
+        );
+        assert!(
+            acc.provider.llamadas < 16,
+            "el lazo llegó al final del script sin parar: {:?}",
+            out.content
+        );
+        assert!(
+            acc.provider.llamadas as i32 <= MAX_NON_MUTATING_FILE_ROUNDS + 2,
+            "el lazo hizo {} llamadas sin mutar (tope {})",
+            acc.provider.llamadas as i32,
+            MAX_NON_MUTATING_FILE_ROUNDS
+        );
+        assert!(
+            out.content.contains("No se terminó") || out.content.contains("no completó"),
+            "esperada parada honesta: {:?}",
+            out.content
+        );
+        assert!(
+            out.content.contains("sin escribir ningún archivo")
+                || out.content.contains("diez rondas"),
+            "cierre esperado por alternancia sin mutación: {:?}",
+            out.content
+        );
     }
 
     #[test]
