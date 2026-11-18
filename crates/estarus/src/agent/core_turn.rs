@@ -3054,8 +3054,8 @@ mod tests {
     }
     use estarus_rules::chat_result::finalize_assistant_text;
     use estarus_rules::types::{
-        MAX_IDENTICAL_FAIL_ROUNDS, MAX_INSPECT_ROUNDS, MAX_LAUNCHER_STALL_ROUNDS,
-        MAX_NON_MUTATING_FILE_ROUNDS, MAX_PLAN_EXPLORE_ROUNDS,
+        MAX_IDENTICAL_FAIL_ROUNDS, MAX_INCOMPLETE_MUTATION_NUDGES, MAX_INSPECT_ROUNDS,
+        MAX_LAUNCHER_STALL_ROUNDS, MAX_NON_MUTATING_FILE_ROUNDS, MAX_PLAN_EXPLORE_ROUNDS,
     };
     use estarus_rules::types_chat::ChatToolCall;
 
@@ -3592,16 +3592,24 @@ mod tests {
                                         format!("{}\\{}", root, raw.trim_start_matches(['\\', '/']))
                                     };
                                     match std::fs::write(&path, content) {
-                                        Ok(()) => AgentToolStep {
-                                            name: name.clone(),
-                                            title: "Escribir archivo".into(),
-                                            content: format!(
+                                        Ok(()) => {
+                                            // El write_file real añade el followup
+                                            // INCOMPLETO cuando el archivo queda con
+                                            // marcador (v2-A1, agent_partial_write.go).
+                                            let base = format!(
                                                 "Archivo escrito correctamente: {}\nRuta: {}",
                                                 raw, path
-                                            ),
-                                            preview: Some(raw.to_string()),
-                                            ..Default::default()
-                                        },
+                                            );
+                                            AgentToolStep {
+                                                name: name.clone(),
+                                                title: "Escribir archivo".into(),
+                                                content: crate::agent::partial_write::append_build_followup(
+                                                    &base, &path,
+                                                ),
+                                                preview: Some(raw.to_string()),
+                                                ..Default::default()
+                                            }
+                                        }
                                         Err(e) => crate::agent::native_tools::tool_fail(
                                             &name,
                                             &format!("no se pudo escribir {}: {}", path, e),
@@ -4078,6 +4086,123 @@ mod tests {
             "la escritura desarma el freno: {:?}",
             out.content
         );
+    }
+
+    #[test]
+    fn test_incomplete_continue_marker_nudges_end_in_honest_stop() {
+        // Espejo de TestIncompleteContinueMarkerNudgesEndInHonestStop: el
+        // modelo escribe con marcador CONTINUE y luego solo lista; el freno
+        // de mutación incompleta empuja (hasta maxIncompleteMutationNudges) y
+        // cierra con parada honesta nombrando el marcador — nunca «done».
+        let mut acc = Acceptance::new("brake_cont");
+        let target = format!("{}\\pagoda.html", acc.dir);
+        let with_marker = "<!DOCTYPE html>\n<html><head><style>body{margin:0}</style></head>\n<body><main>Contenido de la pagoda</main><!-- CONTINUE --><script>console.log(1)</script></body></html>";
+        let mut script = vec![Acceptance::tool_call(
+            estarus_rules::natives::NATIVE_TOOL_WRITE_FILE,
+            serde_json::json!({"path": target, "content": with_marker}),
+        )];
+        // Las firmas de list_dir alternan para que el rompe-firmas no interfiera.
+        let dir2 = format!("{}\\.", acc.dir);
+        for (i, path) in [
+            acc.dir.clone(),
+            dir2.clone(),
+            acc.dir.clone(),
+            dir2.clone(),
+            acc.dir.clone(),
+            dir2.clone(),
+            acc.dir.clone(),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let _ = i;
+            script.push(Acceptance::tool_call(
+                estarus_rules::natives::NATIVE_TOOL_LIST_DIR,
+                serde_json::json!({"path": path}),
+            ));
+        }
+        acc.script(script);
+        let out = acc.run(
+            "créame un html de una pagoda, escríbelo ya",
+            "s-brake-cont",
+            "t-brake-cont",
+        );
+        assert!(
+            acc.provider.llamadas as i32 <= MAX_INCOMPLETE_MUTATION_NUDGES + 3,
+            "la mutación incompleta debía cerrarse pronto, fueron {}: {:?}",
+            acc.provider.llamadas,
+            out.content
+        );
+        assert!(
+            out.content.contains("No se terminó") || out.content.contains("no completó"),
+            "el abandono con CONTINUE debe cerrar con parada honesta: {:?}",
+            out.content
+        );
+        assert!(
+            out.content.contains("CONTINUE"),
+            "la parada debe nombrar el marcador abierto: {:?}",
+            out.content
+        );
+        let got = std::fs::read_to_string(&target).expect("pagoda.html sigue en disco");
+        assert!(
+            got.contains("CONTINUE"),
+            "el marcador debía quedar tal cual en disco: {got}"
+        );
+    }
+
+    #[test]
+    fn test_five_htmls_still_work() {
+        // Espejo de TestFiveHTMLsStillWork: cinco write_file con firmas
+        // distintas en UNA tanda — la racha de fallos jamás arranca y los
+        // cinco archivos quedan en disco.
+        let mut acc = Acceptance::new("brake_five");
+        let html = "<!DOCTYPE html>\n<html><head><style>body{margin:0;background:#020617}</style></head><body><h1>Página demo</h1><main>Contenido real de la página de prueba con suficiente cuerpo.</main><script>console.log('lista')</script></body></html>";
+        let mut llamadas: Vec<estarus_rules::types_chat::ChatToolCall> = Vec::new();
+        for i in 1..=5i32 {
+            llamadas.push(estarus_rules::types_chat::ChatToolCall {
+                id: format!("call-{i}"),
+                call_type: "function".into(),
+                index: 0,
+                function: estarus_rules::types_chat::ChatToolCallFunction {
+                    name: estarus_rules::natives::NATIVE_TOOL_WRITE_FILE.into(),
+                    arguments: serde_json::json!({
+                        "path": format!("{}\\pruebadehtml\\pagina-{}.html", acc.dir, i),
+                        "content": html,
+                    })
+                    .to_string(),
+                },
+            });
+        }
+        acc.script(vec![
+            ChatToolsResult {
+                tool_calls: llamadas,
+                finish_reason: "tool_calls".into(),
+                ..Default::default()
+            },
+            ChatToolsResult {
+                content: "Listo: cinco páginas en la carpeta pruebadehtml.".into(),
+                finish_reason: "stop".into(),
+                ..Default::default()
+            },
+        ]);
+        let out = acc.run(
+            "créame una carpeta \"pruebadehtml\" con 5 html diferentes de lo que quieras",
+            "s-five-html",
+            "t-five-html",
+        );
+        assert!(
+            !out.content.contains("misma llamada") && !out.content.contains("cambia de enfoque"),
+            "el freno anti-bucle disparó sobre trabajo legítimo: {:?}",
+            out.content
+        );
+        for i in 1..=5i32 {
+            let path = format!("{}\\pruebadehtml\\pagina-{}.html", acc.dir, i);
+            assert!(
+                std::path::Path::new(&path).exists(),
+                "falta {path} en disco (recap={:?})",
+                out.content
+            );
+        }
     }
 
     #[test]
