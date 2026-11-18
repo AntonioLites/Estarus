@@ -449,6 +449,299 @@ pub mod fuses {
 }
 
 // ---------------------------------------------------------------------------
+// El system del lazo nativo y los emisores de pasos (agent_core_turn.go)
+// ---------------------------------------------------------------------------
+
+/// El pie de sesión local (`tallerSessionFooter` rama local): línea de
+/// permisos + escritorio/descargas + carpeta de trabajo + puentes. El pie del
+/// taller remoto (`remoteWorkshopFooter`) y el de puentes completos
+/// (`bridgeSessionFooter`) vienen con bridge_tools (F8); mientras tanto el
+/// caller pasa el texto ya montado en `remote_footer_text`.
+#[allow(clippy::too_many_arguments)]
+pub fn taller_session_footer(
+    permission: &str,
+    remote_footer_text: Option<&str>,
+    workspace_root: &str,
+    bridge_footer: &str,
+) -> String {
+    if let Some(remote) = remote_footer_text {
+        // Taller remoto: el pie describe la máquina y su carpeta.
+        let mut b = super::prompt::permission_policy_line(permission);
+        b.push_str(remote);
+        return b;
+    }
+    let mut b = super::prompt::permission_policy_line(permission);
+    b.push_str("\nDirectorio útil (escritorio): ");
+    b.push_str(&estarus_rules::workspace::user_desktop_dir());
+    b.push_str("\nDescargas: ");
+    b.push_str(&estarus_rules::workspace::user_downloads_dir());
+    let root = workspace_root.trim();
+    if !root.is_empty() {
+        b.push_str("\nCarpeta de trabajo del agente (workspace root): ");
+        b.push_str(root);
+        b.push_str("\nLas rutas relativas se resuelven contra esta carpeta. Usa git_status / git_diff / git_commit si el usuario pide git.");
+    }
+    b.push_str(bridge_footer);
+    b
+}
+
+/// `buildNativeAgentMessages`: el system estático + el addenda por familia de
+/// modelo + los extras que las reglas estáticas no cubren (Objetivo, modo
+/// plan, bloqueo de shell en tareas de archivo).
+#[allow(clippy::too_many_arguments)]
+pub fn build_native_agent_messages(
+    model: &str,
+    prompt: &str,
+    history: &[CoworkMessage],
+    permission: &str,
+    pre_steps: &[AgentToolStep],
+    spec: &TaskSpec,
+    remote_footer_text: Option<&str>,
+    workspace_root: &str,
+    bridge_footer: &str,
+    skills_block: &str,
+    computer_use_on: bool,
+    instructions_block: &str,
+    run_code_offered: bool,
+) -> Vec<ChatMessage> {
+    let session_footer = taller_session_footer(
+        permission,
+        remote_footer_text,
+        workspace_root,
+        bridge_footer,
+    );
+    let mut messages = super::harness::build_static_agent_messages(
+        prompt,
+        history,
+        pre_steps,
+        &session_footer,
+        skills_block,
+        computer_use_on,
+        instructions_block,
+    );
+    if messages.is_empty() {
+        return messages;
+    }
+    // El addenda por familia cierra el system cuando el modelo tiene perfil.
+    let addenda = super::profiles::harness_model_addenda(model);
+    if !addenda.is_empty() {
+        messages[0].content = format!("{}\n\n{}", messages[0].content, addenda);
+    }
+    let mut extra = String::new();
+    if spec.plan_mode {
+        if spec.plan_approved {
+            extra.push_str("\n[Modo plan — plan aprobado]\n");
+            extra.push_str("- El usuario aprobó el plan de esta tarea. Ya puedes crear y modificar archivos para terminar el trabajo.\n");
+            if !spec.plan_text.trim().is_empty() {
+                extra.push_str("- Plan aprobado:\n");
+                extra.push_str(&estarus_rules::runtime_helpers::clip_err(
+                    &spec.plan_text,
+                    3000,
+                ));
+                extra.push('\n');
+            }
+        } else {
+            extra.push_str("\n[Modo plan]\n");
+            if remote_footer_text.is_some() {
+                extra.push_str("- Estás en modo plan: con ssh_run SOLO comandos de lectura (cat, ls, grep, git status/diff); nada de crear, editar ni borrar en el equipo remoto.\n");
+            } else {
+                extra.push_str("- Estás en modo plan: NO creas, modifiches ni borras archivos. Sólo herramientas de lectura (read_file, list_dir, grep, find, open_path, web_search, web_fetch, git_status, git_diff).\n");
+            }
+            extra.push_str("- Investiga lo necesario para disenar la solución (lee archivos, explora la carpeta, busca).\n");
+            extra.push_str("- Termina tu intervención con un bloque `<!--PLAN-->` (empezando en la línea `<!--PLAN-->` y cerrado con `-->` o final del texto) que contiene: Objetivo, Pasos (lista) y Archivos (lista de rutas que tocarás). El contenido del bloque es lo que se muestra al usuario para aprobación.\n");
+            extra.push_str("- Todo el contenido del bloque EN ESPAÑOL (objetivo, pasos y archivos; NO en inglés). Nunca escribas el plan en inglés.\n");
+            extra.push_str("- No ejecutes mutaciones: el harness bloquea cualquier escritura hasta que el usuario apruebe el plan.\n");
+        }
+    }
+    if spec.goal_mode {
+        extra.push_str("\n\n[Objetivo]\n");
+        extra.push_str(
+            "- Modo Objetivo activo: NO pidas «continúa», «adelante» ni confirmación al usuario.\n",
+        );
+        if remote_footer_text.is_some() {
+            extra.push_str(
+                "- Sigue con ssh_run hasta que el objetivo quede cumplido en la carpeta remota.\n",
+            );
+        } else if spec.edits_disabled {
+            // Con «Modificación» apagada no hay objetivo que empuje escrituras.
+            extra.push_str("- «Modificación» apagada por el usuario: NO alteres nada. Investiga de solo lectura y explica con texto qué cambiarías; el objetivo queda en pausa hasta que encienda el botón «Modificación».\n");
+        } else {
+            extra.push_str("- Sigue con apply_patch/write_file hasta que el objetivo quede cumplido en disco.\n");
+        }
+        if !spec.edits_disabled {
+            extra.push_str("- Prohibido recap intermedio tipo «qué falta»; solo herramientas hasta verificación OK.\n");
+        }
+        if !spec.goal_text.trim().is_empty() {
+            extra.push_str("- Objetivo: ");
+            extra.push_str(&estarus_rules::runtime_helpers::clip_err(
+                &spec.goal_text,
+                500,
+            ));
+            extra.push('\n');
+        }
+    }
+    if spec.is_file_task() && remote_footer_text.is_none() {
+        // [Archivo] describe el juego de herramientas LOCAL.
+        extra.push_str("\n[Archivo]\n");
+        if run_code_offered {
+            extra.push_str("- Tarea de archivo activa. La shell de comandos está deshabilitada, pero `run_code` SÍ está disponible: para cálculos, tablas o cualquier cuenta, escribe un programa JavaScript y ejecútalo, no lo calcules de memoria.\n");
+        } else {
+            extra.push_str("- Tarea de archivo activa. Shell y ejecución de código están deshabilitadas en este turno: haz los cálculos con read_file/grep/web o, si son mecánicos, déjalos escritos en el archivo para que los ejecute el navegador.\n");
+        }
+        if spec.plan_mode && !spec.plan_approved {
+            extra.push_str("- Estás en fase de PLAN de esta tarea: SOLO herramientas de lectura (read_file, list_dir, grep, find, open_path, web_search, web_fetch, git_status, git_diff).\n");
+            extra.push_str("- NO llames write_file / edit_file / apply_patch / create_folder / rename_path: se activan cuando el usuario apruebe el plan.\n");
+        } else if spec.edits_disabled {
+            extra.push_str("- «Modificación» apagada por el usuario: SOLO read_file, grep, find, list_dir, open_path, git_status, git_diff. Ninguna escritura, creación, borrado ni renombrado.\n");
+        } else {
+            extra.push_str("- SOLO read_file, grep, find, write_file, edit_file, apply_patch, list_dir, open_path, create_folder, rename_path.\n");
+        }
+        if !spec.target_dir.is_empty() {
+            extra.push_str("- Carpeta objetivo: ");
+            extra.push_str(&spec.target_dir);
+            extra.push('\n');
+        }
+        if !spec.target_file.is_empty() {
+            extra.push_str("- Archivo existente: ");
+            extra.push_str(&spec.target_file);
+            extra.push('\n');
+        }
+    }
+    if spec.edits_disabled {
+        extra.push_str("\n[Modificación apagada]\n");
+        extra.push_str("- El usuario tiene el interruptor «Modificación» APAGADO: solo lectura. No puedes crear, editar, borrar, mover ni renombrar archivos, ni ejecutar comandos que alteren nada, ni commitear/pushear, ni manejar ratón/teclado. Investiga con read_file/grep/find/list_dir y responde con texto; si la tarea exige alterar algo, dilo claro y pide que encienda el botón «Modificación».\n");
+    }
+    // [Kit de acciones] paridad ZCode.
+    extra.push_str("\n\n[Kit de acciones — usa estas herramientas clicables]\n");
+    if remote_footer_text.is_none() {
+        extra.push_str("- `subagent` (el Agent de ZCode): delega una subtarea complexa o una investigación ampla a un subagente. Úsalo cuando tengas varias rutas/búsquedas a cubrir, necesites leer mucho contexto, o una subtarea se pueda corre de forma independente — el subagente devuelva la conclusión y tu conservas el contexto principal. Perfil `explore` = solo lectura, para investigación ampla (búsquedas fan-out). Perfil `general-purpose` = ejecuta subtareas de trabajo. No lo uses para búsquedas puntuales simples: lee directo.\n");
+    }
+    extra.push_str("- `todo_write` (el TodoWrite de ZCode): al INICIO de una tarea de trabajo arma la lista de todos del plan con statuses (`pending`, `in_progress`, `completed`). Marca `in_progress` la tarea que empieces y `completed` la que termines, y RE-ENVÍA `todo_write` con la lista actualizada a medida que avanzas — el usuario ve el marcado avanzar en la interfaz. Cuando el trabajo esté terminando, envía la lista completa con todo `completed` (no pidas confirmación para marcar).\n");
+    extra.push_str("- `ask_user` (el AskUserQuestion de ZCode): SIEMPRE que tu respuesta vaya a ofrecer al usuario elegir entre alternativas (opciones numeradas o equivalentes), llámala con esas opciones en lugar de enumerarlas como texto plano — la tarjeta es clicable y el usuario también puede escribir ahí su propia respuesta. Fuera de ese caso, úsala solo para una decisión estructurada real sin respuesta razonable por defecto.\n");
+    if run_code_offered {
+        extra.push_str("- `run_code` (PTC): para tareas con MUCHAS lecturas/búsquedas/comparaciones, escribe un programa JavaScript y resuelve todo en UNA ronda. Las herramientas están como funciones SÍNCRONAS en `tools` (sin await): `const f = tools.read_file({path: \"a.md\"}); if (f.ok) { ... }` — cada llamada devuelve `{ok, content, title, preview}`. Devuelve el resultado final con `return`; `console.log` disponible. Topes: 60s, 200 llamadas.\n");
+    }
+    let content = messages[0].content.trim().to_string();
+    let content = content
+        .strip_suffix(super::prompt::TALLER_RECENCY_CLOSE)
+        .unwrap_or(&content)
+        .to_string();
+    messages[0].content = format!(
+        "{}{}\n\n{}",
+        content.trim(),
+        extra,
+        super::prompt::TALLER_RECENCY_CLOSE
+    );
+    super::messages_normalize::normalize_chat_messages_for_provider(&messages)
+}
+
+/// `annotateAndEmitToolStep`: rellena el preview y publica el paso.
+pub fn annotate_and_emit_tool_step(
+    step: &mut AgentToolStep,
+    call_name: &str,
+    args_json: &str,
+    ctx: &TurnContext,
+    budget: &super::search_budget::SearchTurnBudget,
+    persist: Option<&crate::stores::cowork::CoworkStore>,
+) {
+    let name = if step.name.is_empty() {
+        call_name.to_string()
+    } else {
+        step.name.clone()
+    };
+    if step.preview.clone().unwrap_or_default().trim().is_empty() {
+        step.preview = Some(super::harness::tool_preview(ctx, &name, args_json, step));
+    }
+    let mut one = vec![step.clone()];
+    persist_and_emit_tool_steps(&mut one, call_name, args_json, ctx, budget, persist);
+}
+
+/// `persistAndEmitToolSteps`: persistencia en vivo + `ai:tool-step` y
+/// `ai:tool-event` con el ok/error para la UI (R36: la identidad del turno
+/// viaja en el TurnContext).
+pub fn persist_and_emit_tool_steps(
+    steps: &mut [AgentToolStep],
+    call_name: &str,
+    args_json: &str,
+    ctx: &TurnContext,
+    budget: &super::search_budget::SearchTurnBudget,
+    persist: Option<&crate::stores::cowork::CoworkStore>,
+) {
+    if steps.is_empty() {
+        return;
+    }
+    let has_ui = super::turn_context::can_emit_events();
+    for step in steps.iter_mut() {
+        budget.note_successful_file_mutation_from(step);
+        if let Some(store) = persist {
+            super::harness::persist_cowork_live_tool_for(store, &ctx.identity.session_id, step);
+        }
+        if !has_ui || estarus_rules::loop_helpers::tool_step_quiet_in_ui(step) {
+            continue;
+        }
+        let p = estarus_rules::runtime_helpers::extract_path_from_tool_content(&step.content);
+        if !p.is_empty() {
+            crate::stores::turn_journal::touch_turn_journal_file_for(
+                &ctx.identity.session_id,
+                &ctx.identity.turn_id,
+                &p,
+            );
+        }
+        let name = if step.name.is_empty() {
+            call_name.to_string()
+        } else {
+            step.name.clone()
+        };
+        let mut preview = step.preview.clone().unwrap_or_default().trim().to_string();
+        if preview.is_empty() {
+            preview = super::harness::tool_preview(ctx, &name, args_json, step);
+            step.preview = Some(preview.clone());
+        }
+        let lower = step.content.to_lowercase();
+        let ok = !lower.trim().starts_with("error") && !lower.contains("prohibido");
+        let mut err_text = String::new();
+        if !ok {
+            err_text = step.content.clone();
+            if err_text.chars().count() > 240 {
+                err_text = format!("{}…", err_text.chars().take(240).collect::<String>());
+            }
+        }
+        if estarus_rules::natives::normalize_native_tool_name(&step.name) != "thought" {
+            super::harness::emit_chat_status(ctx, &step.title);
+        }
+        super::turn_context::emit_turn_event(
+            ctx,
+            "ai:tool-step",
+            serde_json::json!({
+                "name": step.name,
+                "title": step.title,
+                "content": step.content,
+                "details": step.details,
+                "preview": preview,
+                "ok": ok,
+                "error": err_text,
+                "images": step.images,
+            }),
+        );
+        super::turn_context::emit_turn_event(
+            ctx,
+            "ai:tool-event",
+            serde_json::json!({
+                "phase": "end",
+                "name": step.name,
+                "title": step.title,
+                "preview": preview,
+                "content": step.content,
+                "details": step.details,
+                "ok": ok,
+                "error": err_text,
+                "images": step.images,
+            }),
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
 // El cierre del turno: finishTurn (agent_core_turn_runner.go)
 // ---------------------------------------------------------------------------
 
@@ -1090,6 +1383,165 @@ mod tests {
         assert!(out.err.is_none());
         assert_eq!(todos.load(std::sync::atomic::Ordering::SeqCst), 1);
         assert_eq!(plan.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn test_build_native_agent_messages_addenda_y_extras() {
+        // Espejo de TestHarnessModelAddendaLandsInAgentPromptV87 y
+        // TestV2ExtraDoesNotRepeatLanguageContract.
+        let spec = TaskSpec {
+            kind: TaskKind::FileCreate,
+            goal_mode: true,
+            goal_text: "pagoda HTML".into(),
+            prompt: "Crea una página.".into(),
+            ..Default::default()
+        };
+        let msgs = build_native_agent_messages(
+            "Qwen3.8-Flash-Next",
+            "Crea una página.",
+            &[],
+            "full",
+            &[],
+            &spec,
+            None,
+            "C:\\tmp\\taller",
+            "",
+            "",
+            false,
+            "",
+            false,
+        );
+        assert!(!msgs.is_empty());
+        let sys = &msgs[0].content;
+        assert!(
+            sys.contains("Perfil del modelo (Qwen3)"),
+            "addenda qwen3 en el system"
+        );
+        assert_eq!(sys.matches("IDIOMA OBLIGATORIO").count(), 1);
+        assert!(sys.contains("[Objetivo]"));
+        assert!(sys.contains("pagoda HTML"));
+        assert!(sys.contains("[Archivo]"));
+        assert!(sys.contains("deshabilitad"));
+        assert!(sys.contains("Carpeta de trabajo del agente"));
+        assert!(sys.contains("[Kit de acciones"));
+        assert!(sys.contains("`subagent`"));
+        assert!(sys.contains("`todo_write`"));
+        assert!(sys.contains("`ask_user`"));
+        assert!(sys
+            .trim_end()
+            .ends_with(crate::agent::prompt::TALLER_RECENCY_CLOSE));
+        // Sin modelo registrado: sin addenda.
+        let msgs2 = build_native_agent_messages(
+            "",
+            "Crea una página.",
+            &[],
+            "full",
+            &[],
+            &spec,
+            None,
+            "",
+            "",
+            "",
+            false,
+            "",
+            false,
+        );
+        assert!(!msgs2[0].content.contains("Perfil del modelo"));
+    }
+
+    #[test]
+    fn test_build_native_agent_messages_plan_y_modificacion() {
+        // Fase de plan sin aprobar: solo lectura; y con Modificación apagada.
+        let spec = TaskSpec {
+            kind: TaskKind::FileCreate,
+            plan_mode: true,
+            plan_approved: false,
+            edits_disabled: true,
+            ..Default::default()
+        };
+        let msgs = build_native_agent_messages(
+            "",
+            "haz una web",
+            &[],
+            "full",
+            &[],
+            &spec,
+            None,
+            "",
+            "",
+            "",
+            false,
+            "",
+            false,
+        );
+        let sys = &msgs[0].content;
+        assert!(sys.contains("[Modo plan]"));
+        assert!(sys.contains("NO creas, modifiches ni borras"));
+        assert!(sys.contains("fase de PLAN"));
+        assert!(sys.contains("[Modificación apagada]"));
+        assert!(sys.contains("NO llames write_file"));
+    }
+
+    #[test]
+    fn test_build_native_agent_messages_run_code() {
+        // Con la puerta de confianza abierta, el [Archivo] y el kit cambian.
+        let spec = TaskSpec {
+            kind: TaskKind::FileCreate,
+            ..Default::default()
+        };
+        let msgs = build_native_agent_messages(
+            "qwen3-30b",
+            "haz una web",
+            &[],
+            "full",
+            &[],
+            &spec,
+            None,
+            "",
+            "",
+            "",
+            false,
+            "",
+            true,
+        );
+        let sys = &msgs[0].content;
+        assert!(sys.contains("`run_code` SÍ está disponible"));
+        assert!(sys.contains("`run_code` (PTC)"));
+    }
+
+    #[test]
+    fn test_annotate_and_persist_tool_steps() {
+        // El preview se rellena y el evento ai:tool-step viaja con ok/error.
+        let ctx = TurnContext::with_identity("s-steps", "t-steps");
+        let budget = crate::agent::search_budget::SearchTurnBudget::new();
+        let mut step = AgentToolStep {
+            name: "write_file".into(),
+            title: "Escribir archivo".into(),
+            content: "Archivo escrito correctamente: index.html\nRuta: index.html".into(),
+            ..Default::default()
+        };
+        annotate_and_emit_tool_step(
+            &mut step,
+            "write_file",
+            "{\"path\":\"index.html\"}",
+            &ctx,
+            &budget,
+            None,
+        );
+        assert!(step.preview.is_some());
+        let mut pasos = vec![
+            AgentToolStep {
+                name: "write_file".into(),
+                content: "Archivo escrito correctamente".into(),
+                ..Default::default()
+            },
+            AgentToolStep {
+                name: "grep".into(),
+                content: "Error: nada encontrado".into(),
+                ..Default::default()
+            },
+        ];
+        persist_and_emit_tool_steps(&mut pasos, "grep", "", &ctx, &budget, None);
     }
 
     #[test]

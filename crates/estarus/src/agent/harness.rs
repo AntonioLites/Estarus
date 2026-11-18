@@ -601,7 +601,7 @@ fn session_has_assistant_content(msgs: &[CoworkMessage], content: &str) -> bool 
 }
 
 /// `emitChatStatus`.
-fn emit_chat_status(ctx: &TurnContext, message: &str) {
+pub fn emit_chat_status(ctx: &TurnContext, message: &str) {
     if message.trim().is_empty() {
         return;
     }

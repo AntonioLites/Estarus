@@ -158,4 +158,81 @@ mod tests {
         let prof = AgentProfile::default();
         assert_eq!(prof.round_limit(), estarus_rules::types::MAX_AGENT_ROUNDS);
     }
+
+    #[test]
+    fn test_harness_profile_qwen3_family() {
+        for id in ["Qwen3.8-Flash-Next", "qwen3-32b-instruct", "qwen-3-7b"] {
+            let prof = harness_profile_for_model(id);
+            assert_eq!(prof.id, "qwen3", "{id} debe mapear a qwen3");
+            assert!(prof.addenda.contains("Actúa, no narres"));
+        }
+    }
+
+    #[test]
+    fn test_harness_profile_defaults_and_deepseek() {
+        let prof = harness_profile_for_model("glm-5-air");
+        assert_eq!(prof.id, "default");
+        assert!(prof.addenda.is_empty());
+        assert_eq!(
+            harness_profile_for_model("deepseek-v4-flash").id,
+            "deepseek"
+        );
+        assert_eq!(harness_profile_for_model("").id, "default");
+        assert!(harness_model_addenda("deepseek-r2").contains("cambia el argumento"));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Eje per-modelo del harness (model_harness_profiles.go): el addenda que se
+// cose al system prompt por familia de modelo. Capacidades del wire (visión,
+// contexto) van por model_capabilities; aquí van directrices de comportamiento.
+// ---------------------------------------------------------------------------
+
+/// `modelHarnessProfile`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelHarnessProfile {
+    pub id: &'static str,
+    pub addenda: &'static str,
+}
+
+const DEFAULT_HARNESS_PROFILE: ModelHarnessProfile = ModelHarnessProfile {
+    id: "default",
+    addenda: "",
+};
+
+const QWEN3_ADDENDA: &str = "# Perfil del modelo (Qwen3)\n\
+- Actúa, no narres: tu primera respuesta de una tarea de archivo DEBE contener una llamada. Si en dos turnos seguidos no hubo ninguna, asume que toca una herramienta ya, aunque repitas una lectura corta.\n\
+- Cuando el prompt pida pruebas, tests o «demuestra», ejecuta el comando de prueba en el turno. Una prueba escrita sin ejecutar no cierra el objetivo.\n\
+- Antes de parchear un archivo, léelo en el mismo turno si no lo tienes fresco en la memoria del historial. No parchees texto que no has visto en disco.\n\
+- Piensa en corto (2-4 frases) antes de cada herramienta; si el plan crece, ejecuta el primer trozo y sigue en el siguiente paso.";
+
+const DEEPSEEK_ADDENDA: &str = "# Perfil del modelo (DeepSeek)\n\
+- Si una llamada de herramienta falló, no la repitas idéntica: cambia el argumento o la herramienta.\n\
+- Ejecuta las pruebas que el prompt pida antes de cerrar «hecho».";
+
+/// `harnessProfileForModel`: la primera familia que acierte gana; el default
+/// no añade nada al prompt.
+pub fn harness_profile_for_model(model_id: &str) -> ModelHarnessProfile {
+    let id = model_id.trim().to_lowercase();
+    if id.is_empty() {
+        return DEFAULT_HARNESS_PROFILE;
+    }
+    if id.contains("qwen3") || id.contains("qwen-3") || id.contains("qwen 3") {
+        return ModelHarnessProfile {
+            id: "qwen3",
+            addenda: QWEN3_ADDENDA,
+        };
+    }
+    if id.contains("deepseek") {
+        return ModelHarnessProfile {
+            id: "deepseek",
+            addenda: DEEPSEEK_ADDENDA,
+        };
+    }
+    DEFAULT_HARNESS_PROFILE
+}
+
+/// `harnessModelAddenda`: el texto que se cose al system prompt del turno.
+pub fn harness_model_addenda(model_id: &str) -> &'static str {
+    harness_profile_for_model(model_id).addenda
 }
