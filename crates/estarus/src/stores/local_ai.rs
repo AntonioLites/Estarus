@@ -66,6 +66,12 @@ pub struct LocalAIStore {
     running: AtomicBool,
 }
 
+impl Default for LocalAIStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl LocalAIStore {
     /// `newLocalAIStore`.
     pub fn new() -> Self {
@@ -278,7 +284,7 @@ mod tests {
         let dir = temp_dir("local_ai_resolve");
         let store = LocalAIStore::with_path(std::path::PathBuf::from(&dir).join("ai.json"));
         store.start();
-        store.set_active_model("qwen3");
+        let _ = store.set_active_model("qwen3");
         store.set_provider("centralita").unwrap();
         // Sin centralita_model, usa active_model.
         assert_eq!(store.resolve_active_chat_model(), "qwen3");
