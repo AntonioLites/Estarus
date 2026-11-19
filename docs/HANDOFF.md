@@ -404,9 +404,15 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
     modelo/proveedor/URL/API key con `LocalAIConfig`, `resolve_active_chat_model`,
     `local_chat_ready` por proveedor, `normalizeAIProvider`. El subprocess
     de Estarus y LM Studio van con F8-III. 5 tests. **396 tests en estarus.**
-  - **F8-IVc (pendiente):** el executor `run_code` (runtime JS), el sandbox
-    real (token restringido), la UIA (COM), y los despachos del puente
-    SSH/GitHub.
+  - **F8-IVc:** run_code executor ← `agent_ptc.go` `execRunCodeTool` con
+    `boa_engine 0.20` (el `goja` de Go): Context::default, console.log/warn/
+    error acotado 8000 runes, `__ptc_dispatch` nativo con los topes de PTC
+    (200 llamadas, 8 MB, 50 ms..120 s), objeto `tools` inyectado via JS con
+    cada herramienta del turno, IIFE síncrona. Deps añadidas:
+    `boa_engine 0.20`. El SAFETY del transmute de lifetimes está documentado:
+    el context de boa vive y muere dentro de la función, antes de que las
+    referencias capturadas se liberen. RefCell para el FnMut del dispatch
+    dentro del closure Fn de boa.
   - **F8-I refactors:** `DispatchParams` y `ShellRunParams` sin lifetime
     (Arc'd closures para sandbox/papelera/refuse-created — los closures son
     'static y pueden capturar Arc'd data), `RecycleBinFn` sin lifetime (Arc
