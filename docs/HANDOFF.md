@@ -384,10 +384,14 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
     `DispatchParams` sin lifetime (Arc'd closures con Send+Sync), y el kit
     de herramientas de sesión. **El agente es funcional de punta a punta.**
     Deps añadidas: `windows-sys 0.52` + `png 0.17`.
-  - **F8-III (pendiente):** los hooks (PreToolUse/PostToolUse), el read
-    failure breaker, el executor `run_code` (runtime JS), el sandbox real,
-    la UIA, los despachos del puente SSH/GitHub, `execComputerUseTool`, y
-    los bindings `#[tauri::command]` + `bridge.ts`.
+  - **F8-III:** hooks y read failure breaker ← `agent_native_tools.go`
+    (PreToolUse/PostToolUse/PostToolUseFailure con HooksStore como Arc seam,
+    read failure breaker con SearchTurnBudget — dos fallos con la misma
+    ruta → directiva de cambio de enfoque; los campos hooks/budget viajan
+    en DispatchParams como Arc para que los closures sean 'static).
+  - **F8-IV (pendiente):** el executor `run_code` (runtime JS), el sandbox
+    real, la UIA, los despachos del puente SSH/GitHub, `execComputerUseTool`,
+    y los bindings `#[tauri::command]` + `bridge.ts`.
   - **F8-I refactors:** `DispatchParams` y `ShellRunParams` sin lifetime
     (Arc'd closures para sandbox/papelera/refuse-created — los closures son
     'static y pueden capturar Arc'd data), `RecycleBinFn` sin lifetime (Arc
