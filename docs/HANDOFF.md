@@ -395,9 +395,14 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
     capture_app con tope 8s y downscale+PNG, list_windows, move_mouse, click,
     drag, scroll, type_text, press_key; UIA semánticas → F8-II; coordArg,
     captureScaleNote paridad Go).
-  - **F8-IVb (pendiente):** los bindings `#[tauri::command]` + `bridge.ts`,
-    el executor `run_code` (runtime JS), el sandbox real (token restringido),
-    la UIA (COM), y los despachos del puente SSH/GitHub.
+  - **F8-IVb:** bindings Tauri ← `commands.rs` en src-tauri con
+    `#[tauri::command]` (run_agent_turn, get_taller_rules, list_agent_tools,
+    get/set_workspace_root, get/set_chat_reasoning, get/set_sandbox_state,
+    get_app_version) + `AppState` gestionado por Tauri + `bridge.ts` con
+    Proxy que convierte method calls a Tauri invoke (camelCase → snake_case).
+  - **F8-IVc (pendiente):** el executor `run_code` (runtime JS), el sandbox
+    real (token restringido), la UIA (COM), y los despachos del puente
+    SSH/GitHub.
   - **F8-I refactors:** `DispatchParams` y `ShellRunParams` sin lifetime
     (Arc'd closures para sandbox/papelera/refuse-created — los closures son
     'static y pueden capturar Arc'd data), `RecycleBinFn` sin lifetime (Arc
