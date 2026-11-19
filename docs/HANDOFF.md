@@ -323,6 +323,21 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
     (F6b) para que las rondas pinten en vivo, y el routing por wire activo
     (`activeWire`) con la resolución de URL/modelo/clave — van con F8, donde el
     orquestador monta el `CoreTurnServices`.
+- **F7 (19/11) — EN CURSO.** Shell real y computer use.
+  - **F7a:** shell real ← `agent_exec_tools.go`: `run_shell_tool` (powershell/
+    cmd con hide-window, timeout 25 s, salida truncada 4.000 runes, mensajes de
+    timeout/cancelación), `run_detached_shell` (sin CREATE_NO_WINDOW),
+    `shell_working_dir` (R35), `shell_command_blocked`, `strip_html`,
+    `intercept_shell_delete` con refuse-created y papelera como seams, y el
+    sandbox fail-closed como seam (runner inyectable; sin runner = comando
+    negado). El mapa de dependencias: `RecycleBinSeam`/`SandboxRunner`/
+    `RefuseCreatedSeam` en `exec_tools.rs`. 9 tests espejo de
+    TestShellCommandBlocked/TestShellRunsInWorkspace. **374 tests en estarus.**
+  - **F7b (pendiente):** computer use (SendInput con windows-sys, UIA, capturas)
+    y el sandbox real (`sandbox_windows.go`: token restringido + integridad
+    Baja, `runSandboxedShellTool`) — el seam ya quedó preparado en F7a.
+  - **F7c (pendiente):** la herramienta del clima (Open-Meteo, en
+    agent_exec_tools.go) y `TestShellRunsInWorkspace` con el sandbox real.
 - **Guion F5 restante (tras 5f):**
   *Portado ya (además del lote de la mañana):* `parallel` (tabla de
   concurrencia + lote con hilos prestados), `approval` (gate por sesión R37,
