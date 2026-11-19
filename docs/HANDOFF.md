@@ -389,9 +389,15 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
     read failure breaker con SearchTurnBudget — dos fallos con la misma
     ruta → directiva de cambio de enfoque; los campos hooks/budget viajan
     en DispatchParams como Arc para que los closures sean 'static).
-  - **F8-IV (pendiente):** el executor `run_code` (runtime JS), el sandbox
-    real, la UIA, los despachos del puente SSH/GitHub, `execComputerUseTool`,
-    y los bindings `#[tauri::command]` + `bridge.ts`.
+  - **F8-IVa:** `execComputerUseTool` ← `computer_use.go` +
+    `computer_use_capture_guard.go`: despacha las 15 herramientas de control
+    al Win32 (screen_size con monitores, cursor_position, screenshot/
+    capture_app con tope 8s y downscale+PNG, list_windows, move_mouse, click,
+    drag, scroll, type_text, press_key; UIA semánticas → F8-II; coordArg,
+    captureScaleNote paridad Go).
+  - **F8-IVb (pendiente):** los bindings `#[tauri::command]` + `bridge.ts`,
+    el executor `run_code` (runtime JS), el sandbox real (token restringido),
+    la UIA (COM), y los despachos del puente SSH/GitHub.
   - **F8-I refactors:** `DispatchParams` y `ShellRunParams` sin lifetime
     (Arc'd closures para sandbox/papelera/refuse-created — los closures son
     'static y pueden capturar Arc'd data), `RecycleBinFn` sin lifetime (Arc
