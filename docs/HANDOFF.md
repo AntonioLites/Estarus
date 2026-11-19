@@ -1,6 +1,9 @@
 # HANDOFF — Estarus (línea Rust)
 
-Fecha: 16/11/2026 · Versión: **0.2.0** (paridad con la 0.1.173 de la línea Go) · Gates en verde.
+Fecha: 19/11/2026 · Versión: **0.2.0** (paridad con la 0.1.173 de la línea Go) · Gates en verde.
+Última sesión: 18-19/11/2026 — F5 terminado (el lazo corre e2e) y F6 a falta de un cableado.
+Estado numérico: **727 tests workspace** (365 estarus + 314 rules + 5 runtime + resto),
+`cargo fmt --check` / `clippy --all-targets -D warnings` / `tsc` / `vitest 396/396` en verde.
 
 ## Qué es esto
 
@@ -43,8 +46,8 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 | F2 | `crates/estarus-runtime` ← `internal/runtime` (2) | ✅ (16/11/2026) |
 | F3 | Stores (config, sessions, journal, knowledge, projects…) | ✅ (17/11/2026) |
 | F4 | Infra + updates (ed25519 con el mismo payload) | ✅ (17/11/2026) |
-| F5 | Agente (turn, frenos, compact, plan, tools, parallel, salvage, journal) | ⬜ |
-| F6 | Wires (OpenAI/Anthropic, web_search, hub) | ⬜ |
+| F5 | Agente (turn, frenos, compact, plan, tools, parallel, salvage, journal) | ✅ lazo completo e2e (19/11); el executor `run_code` y `exec_tools` shell real van con F7/F8 |
+| F6 | Wires (OpenAI/Anthropic, web_search, hub) | 🔶 F6a-F6e-2 ✅ (19/11); queda F6f: conectar el motor de ronda al proveedor (va con F8) |
 | F7 | Computer use + SSH (`windows-sys`, ssh_config, Tailscale) | ⬜ |
 | F8 | Service App + bindings (`#[tauri::command]`, `bridge.ts` con `invoke`) | ⬜ |
 | F9 | Ventana/bandeja/cristal multiplataforma (Win/macOS/Linux) | ⬜ (semilla) |
@@ -381,6 +384,46 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 
 ## Cómo siguir (próxima sesión)
 
-1. Lleer esti HANDOFF y `docs/INDICE.md`.
-2. Siguir la primer fase ⬜ de la tabla (F5: l'axente — `agent*.go` → `crates/estarus`).
-3. Gates → commit → línea equí mesmu.
+1. Lleer esti HANDOFF (la historia de fase va arriba→abajo; el guion de la fase en curso
+   está en «Guion F5 restante» / «F6 (19/11) — EN CURSO») y `docs/INDICE.md`.
+2. **Siguiente paso concreto: F7** — `agent_exec_tools.go` (shell real con `windows-sys`,
+   `runShellToolContext`, `sandbox_windows.go`) y computer use (`SendInput`). El proveedor
+   (F6b), el motor de ronda (F6d) y los dos wires alternativos ya están portados.
+3. Después **F8** — el orquestador `ServiceApp` que monta `CoreTurnServices` (los seams
+   del `run_core_turn`), conecta el motor de ronda al `CompletionsProvider` (F6f), el
+   executor `run_code` (runtime JS, candidato `boa_engine`), los despachos del puente
+   (ssh/github) y los bindings `#[tauri::command]` + `bridge.ts`.
+4. Cerrar F5/F6 en la tabla de arriba cuando F8 monte lo que falta.
+5. Gates → commit → línea en la historia de fase.
+6. **Convención de commits:** `F<N> (parcial <x>): <qué> ← <ficheros Go> (<detalles>; <N> tests)`.
+
+## Dónde está el código (mapa rápido del agente)
+
+```
+crates/estarus/src/agent/
+├── mod.rs                  # consts compartidas, TurnContext re-export, helpers
+├── core_turn.rs            # EL LAZO: run_core_turn + round_with/without_calls + finish_turn
+├── provider.rs             # CompletionsProvider (SSE chat-completions) ← ai_chat_stream.go
+├── provider_adapter.rs     # trait ProviderAdapter (el seam del proveedor)
+├── round_engine.rs         # motor de ronda en vivo (deltas/heartbeat/stats/preview)
+├── wires.rs                # parte pura del paquete wires (tokens, errores, retry, parsers)
+├── wire_openai.rs          # wire /v1/responses
+├── wire_anthropic.rs       # wire /v1/messages
+├── harness.rs              # helpers del lazo (Pensó, batch truncado, visión, persistencia)
+├── bridge.rs               # ssh/github: RemoteHost + pies de sesión (despachos → F8)
+├── plugin_tools.rs         # herramientas de plugins (wire/gates/despacho)
+├── web_search.rs           # heurísticas + red DuckDuckGo
+├── ptc.rs                  # run_code parte pura (executor → F8 con runtime JS)
+├── salvage_app.rs          # harness_apply_thought_chunk (despacho inyectable)
+├── reviewer_app.rs         # goal reviewer (provider como seam)
+├── compact_semantic.rs     # resumen semántico con caché + bitácora
+├── plan.rs / approval.rs / undo.rs / parallel.rs / search_budget.rs / turn_state.rs
+├── policy.rs / profiles.rs / tool_steps.rs / tools.rs / tools_kit.rs / mcp.rs
+└── ... (compact, edit_*, finalize, fs_actions, git, grep_find, mcp, messages_normalize, …)
+```
+
+Los seams que F8 debe conectar: `CoreTurnServices` (core_turn.rs) — provider,
+execute_batch (el despacho del lote), dispatch_tool, dispatch_salvage, policy/cowork/
+plan_gate, workspace_root_for_session, step_tools (el kit), bridge_hosts/github_account/
+remote_turn, finalize_todos/reset_plan/write_transcript/emit_final, notify_changes,
+force_rewrite. Todo está listo para montarse sin tocar el lazo.
