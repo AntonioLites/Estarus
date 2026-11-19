@@ -366,6 +366,14 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
     preparado en F7a. Después de esto, **F7 queda cerrado** y solo queda
     F8. La UIA (`computer_use_uia.go`, 759 lln. de COM) también va con F8
     junto con `execComputerUseTool` (el despachador que une todo).
+- **F8 (19/11) — EN CURSO.** El service que une TODO.
+  - **F8-I:** el despacho de herramientas ← `agent_native_tools.go`
+    `execNativeToolCore` en `service.rs`: switch completo conectando los
+    módulos de F5/F7 (fs_actions, grep_find, native_tools para
+    lecturas/edits, partial_write para writes, exec_tools para shell,
+    web_search, open_path). El contrato de salida (sin vacíos) incluido.
+    Los hooks PreToolUse/PostToolUse y el read failure breaker van con
+    F8-II junto con los bindings Tauri.
 - **Guion F5 restante (tras 5f):**
   *Portado ya (además del lote de la mañana):* `parallel` (tabla de
   concurrencia + lote con hilos prestados), `approval` (gate por sesión R37,
