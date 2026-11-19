@@ -10,6 +10,7 @@ pub mod approval;
 pub mod bridge;
 pub mod compact;
 pub mod compact_semantic;
+pub mod computer_use;
 pub mod core_turn;
 pub mod edit_anchor;
 pub mod edit_fuzzy;
