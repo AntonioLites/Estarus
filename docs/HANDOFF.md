@@ -377,6 +377,11 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
     **9 tests del despacho verificados** (list_dir, write/read, edit_file,
     create/delete folder, shell_cmd, web_fetch, herramienta desconocida,
     contrato de salida). **391 tests en estarus.**
+  - **F8-I refactors:** `DispatchParams` y `ShellRunParams` sin lifetime
+    (Arc'd closures para sandbox/papelera/refuse-created — los closures son
+    'static y pueden capturar Arc'd data), `RecycleBinFn` sin lifetime (Arc
+    en vez de referencia), `open_path_exec_default` como fn libre. Sin estos
+    refactors, los closures del run_agent_turn no podían ser 'static.
 - **Guion F5 restante (tras 5f):**
   *Portado ya (además del lote de la mañana):* `parallel` (tabla de
   concurrencia + lote con hilos prestados), `approval` (gate por sesión R37,
