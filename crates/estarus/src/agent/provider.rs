@@ -499,9 +499,12 @@ impl<'a> ProviderAdapter for CompletionsProvider<'a> {
 mod tests {
     use super::*;
 
+    /// Una respuesta canned del mock: (status, Retry-After, body) o el error.
+    type CannedResponse = Result<(u16, String, String), HttpError>;
+
     /// Transporte canned (el `httptest` del Go).
     struct MockTransport {
-        responses: std::sync::Mutex<Vec<Result<(u16, String, String), HttpError>>>,
+        responses: std::sync::Mutex<Vec<CannedResponse>>,
         peticiones: std::sync::Mutex<Vec<(String, String)>>,
     }
 
