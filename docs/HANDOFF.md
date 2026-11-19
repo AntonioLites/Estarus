@@ -305,11 +305,21 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
     preview `ai:tool-progress` con diff y reubicación R35, tool_calls
     materializadas por índice con IDs sintéticos. 7 tests. **354 tests en
     estarus.**
-  - **F6e (pendiente):** los wires `/v1/responses` (OpenAI) y `/v1/messages`
-    (Anthropic) con sus estados SSE (`OpenaiSSEState` del wire_openai.go y el
-    del anthropic), y conectar el motor de ronda (F6d) al `CompletionsProvider`
-    (F6b) para que las rondas pinten en vivo. El routing por wire activo
-    (`activeWire`) y la resolución de URL/modelo/clave van con F8.
+  - **F6e-1:** wire openai-responses ← `wire_openai.go`
+    (`OpenaiResponsesSerializeInput/Tools/Body` con tool_choice
+    none/required/auto, `OpenaiSSEState` con Consume de los eventos
+    `response.output_*` y usage de `response.completed`, `FlattenOpenaiOutput`
+    para el camino batch). 5 tests.
+  - **F6e-2:** wire anthropic ← `wire_anthropic.go` (`MessagesBody` con system
+    cache ephemeral 1h, max_tokens obligatorio, thinking budget/metadata/
+    mcp_servers; `SerializeMessages` con tool_result dentro de user, imágenes
+    base64 y fusión de users consecutivos; `SerializeTools` con input_schema;
+    `SplitDataURL`; `AnthropicSSEState` con Consume de `content_block_*`/
+    `message_*`). 6 tests. **365 tests en estarus.**
+  - **F6f (pendiente):** conectar el motor de ronda (F6d) al `CompletionsProvider`
+    (F6b) para que las rondas pinten en vivo, y el routing por wire activo
+    (`activeWire`) con la resolución de URL/modelo/clave — van con F8, donde el
+    orquestador monta el `CoreTurnServices`.
 - **Guion F5 restante (tras 5f):**
   *Portado ya (además del lote de la mañana):* `parallel` (tabla de
   concurrencia + lote con hilos prestados), `approval` (gate por sesión R37,
