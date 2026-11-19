@@ -39,6 +39,7 @@ pub mod reviewer_app;
 pub mod round_engine;
 pub mod salvage_app;
 pub mod search_budget;
+pub mod service;
 pub mod tool_contract;
 pub mod tool_steps;
 pub mod tools;

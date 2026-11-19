@@ -1,0 +1,407 @@
+//! El despacho de herramientas del service, port de
+//! `Estarus/internal/estarus/agent_native_tools.go` (el switch
+//! `execNativeToolCore` con el pipeline de gates). Conecta los módulos ya
+//! portados de F5/F7: fs_actions, grep_find, native_tools (lecturas/edits),
+//! partial_write, exec_tools (shell), web_search, open_path.
+//!
+//! La orquestación del `runAgentTurn` (el `ServiceApp` que monta
+//! `CoreTurnServices`) va en F8-II con los bindings Tauri: los lifetimes del
+//! proveedor y los closures del lazo piden el runtime de la ventana.
+
+use estarus_rules::natives::{
+    normalize_native_tool_name, string_arg, NATIVE_TOOL_APPLY_PATCH, NATIVE_TOOL_CREATE_FOLDER,
+    NATIVE_TOOL_DELETE_PATH, NATIVE_TOOL_EDIT_FILE, NATIVE_TOOL_FIND, NATIVE_TOOL_GREP,
+    NATIVE_TOOL_LIST_DIR, NATIVE_TOOL_OPEN_PATH, NATIVE_TOOL_READ_FILE, NATIVE_TOOL_RENAME_PATH,
+    NATIVE_TOOL_WEB_FETCH, NATIVE_TOOL_WEB_SEARCH, NATIVE_TOOL_WRITE_FILE,
+};
+use estarus_rules::types::AgentToolStep;
+
+use super::exec_tools::{run_shell_tool, ShellRunParams};
+use super::harness::fail_truncated_tool_call;
+use super::native_tools::{
+    clip_file_for_edit_prompt, clip_file_for_review_prompt, default_tool_search_path_ctx,
+    describe_os_path_error, file_range_requested, inspection_read_token_budget,
+    looks_like_truncation_junk, parse_tool_args_map, resolve_tool_file_path, tool_fail,
+};
+use super::partial_write::{append_build_followup, refuse_truncation_junk};
+use super::tools::{TOOL_SHELL_CMD, TOOL_SHELL_POWERSHELL};
+use super::TurnContext;
+
+/// Los parámetros de shell para el despacho (los seams del Go explícitos).
+pub struct DispatchParams<'a> {
+    /// La raíz global del workspace (`GetAgentWorkspaceRoot`).
+    pub global_root: String,
+    /// ¿El sandbox de terminal está activo? (sin runner = negado).
+    pub sandbox_active: bool,
+    /// El runner del sandbox (`runSandboxedShellTool`); None = fail-closed.
+    pub sandbox_runner: Option<super::exec_tools::SandboxRunner<'a>>,
+    /// La papelera real (`sendToRecycleBin`); None = rechazo sin papelera.
+    pub recycle_bin: Option<super::exec_tools::RecycleBinSeam<'a>>,
+    /// La ventana de contexto del modelo (para el budget de inspección).
+    pub ctx_window: i64,
+    /// La cancelación del turno.
+    pub cancelled: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+}
+
+/// `shellCommandBlocked` re-exportado (tests del Go lo usan directo).
+pub use super::exec_tools::shell_command_blocked;
+
+/// El ejecutor de open_path por defecto (abre con la app del sistema).
+fn open_path_exec_default(is_dir: bool, target: &str) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = if is_dir {
+            std::process::Command::new("explorer.exe")
+        } else {
+            std::process::Command::new("cmd.exe")
+        };
+        if is_dir {
+            cmd.arg(target);
+        } else {
+            cmd.args(["/C", "start", "", target]);
+        }
+        crate::agent::native_tools::apply_hide_window(&mut cmd);
+        match cmd.spawn() {
+            Ok(_) => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = is_dir;
+        match std::process::Command::new("xdg-open").arg(target).spawn() {
+            Ok(_) => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+}
+
+/// `executeNativeToolWithFallbackContext`: el punto único de ejecución.
+/// Los hooks (PreToolUse/PostToolUse) van con F8-II. El read failure breaker
+/// igual. Aquí el despacho pelado con el contrato de salida.
+pub fn execute_native_tool_with_fallback(
+    ctx: &TurnContext,
+    params: &DispatchParams<'_>,
+    name: &str,
+    args_json: &str,
+    fallback_path: &str,
+) -> AgentToolStep {
+    let mut step = exec_native_tool_core(ctx, params, name, args_json, fallback_path);
+    // Contrato de salida: el modelo nunca ve un resultado vacío ni desbordado.
+    if step.content.trim().is_empty() {
+        step.content = "(sin salida)".to_string();
+    }
+    step
+}
+
+/// `execNativeToolCore`: el switch de despacho de las herramientas nativas.
+/// Conecta los módulos ya portados de F5/F7.
+pub fn exec_native_tool_core(
+    ctx: &TurnContext,
+    params: &DispatchParams<'_>,
+    name: &str,
+    args_json: &str,
+    fallback_path: &str,
+) -> AgentToolStep {
+    let name = normalize_native_tool_name(name);
+    let args = parse_tool_args_map(args_json);
+    match name.as_str() {
+        NATIVE_TOOL_CREATE_FOLDER => {
+            let path = resolve_tool_file_path(ctx, &args, "");
+            if path.is_empty() {
+                return tool_fail(&name, "Falta el argumento path.");
+            }
+            crate::agent::fs_actions::execute_create_folder(&crate::agent::fs_actions::FsAction {
+                path: path.clone(),
+                new_path: String::new(),
+                label: std::path::Path::new(&path)
+                    .file_name()
+                    .map(|b| b.to_string_lossy().to_string())
+                    .unwrap_or_default(),
+            })
+        }
+        NATIVE_TOOL_DELETE_PATH => {
+            let path = resolve_tool_file_path(ctx, &args, "");
+            if path.is_empty() {
+                return tool_fail(&name, "Falta el argumento path.");
+            }
+            crate::agent::fs_actions::execute_delete_path_with(
+                &crate::agent::fs_actions::FsAction {
+                    path: path.clone(),
+                    new_path: String::new(),
+                    label: std::path::Path::new(&path)
+                        .file_name()
+                        .map(|b| b.to_string_lossy().to_string())
+                        .unwrap_or_default(),
+                },
+                params
+                    .recycle_bin
+                    .unwrap_or(&|_p| Err("papelera no disponible".to_string())),
+            )
+        }
+        NATIVE_TOOL_RENAME_PATH => {
+            let path = string_arg(
+                &args,
+                &["path", "file_path", "filePath", "ruta", "from", "old_path"],
+            );
+            let new_path = string_arg(&args, &["new_path", "newPath", "to", "destino"]);
+            if path.is_empty() || new_path.is_empty() {
+                return tool_fail(&name, "Faltan path y new_path.");
+            }
+            crate::agent::fs_actions::execute_rename_path(&crate::agent::fs_actions::FsAction {
+                path: path.clone(),
+                new_path: new_path.clone(),
+                label: std::path::Path::new(&path)
+                    .file_name()
+                    .map(|b| b.to_string_lossy().to_string())
+                    .unwrap_or_default(),
+            })
+        }
+        NATIVE_TOOL_LIST_DIR => {
+            let mut path = resolve_tool_file_path(ctx, &args, "");
+            if path.is_empty() {
+                path = default_tool_search_path_ctx(ctx);
+            }
+            match std::fs::read_dir(&path) {
+                Err(e) => tool_fail(&name, &describe_os_path_error(&path, &e.to_string(), true)),
+                Ok(entries) => {
+                    let mut b = format!("Contenido de {path}:\n");
+                    let limit = 80;
+                    let items: Vec<_> = entries.flatten().collect();
+                    for (i, entry) in items.iter().enumerate() {
+                        if i >= limit {
+                            b.push_str(&format!("… y {} más\n", items.len() - limit));
+                            break;
+                        }
+                        let suffix = if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                            "/"
+                        } else {
+                            ""
+                        };
+                        b.push_str(&format!(
+                            "- {}{}\n",
+                            entry.file_name().to_string_lossy(),
+                            suffix
+                        ));
+                    }
+                    AgentToolStep {
+                        name: name.to_string(),
+                        title: "Listar carpeta".to_string(),
+                        content: b.trim().to_string(),
+                        ..Default::default()
+                    }
+                }
+            }
+        }
+        NATIVE_TOOL_GREP => crate::agent::grep_find::execute_grep_tool(ctx, &args),
+        NATIVE_TOOL_FIND => crate::agent::grep_find::execute_find_tool(ctx, &args),
+        NATIVE_TOOL_READ_FILE => {
+            let path = resolve_tool_file_path(ctx, &args, fallback_path);
+            if path.is_empty() {
+                return tool_fail(&name, "Falta el argumento path.");
+            }
+            let data = match std::fs::read(&path) {
+                Ok(d) => d,
+                Err(e) => {
+                    return tool_fail(&name, &describe_os_path_error(&path, &e.to_string(), false))
+                }
+            };
+            let mut data = data;
+            if data.len() > 256 * 1024 {
+                data.truncate(256 * 1024);
+            }
+            let text = String::from_utf8_lossy(&data).to_string();
+            if !estarus_rules::fs_helpers::printable_text(&text) {
+                return tool_fail(&name, "El archivo no parece texto legible.");
+            }
+            let review_mode = args
+                .get("mode")
+                .and_then(|v| v.as_str())
+                .map(|s| s.eq_ignore_ascii_case("review"))
+                .unwrap_or(false);
+            let spec = ctx.task_spec.clone().unwrap_or_default();
+            if file_range_requested(&args) || review_mode {
+                let budget = if spec.is_inspect_task() && spec.inspect_read_token_budget > 0 {
+                    spec.inspect_read_token_budget
+                } else {
+                    inspection_read_token_budget(params.ctx_window as i32, 0)
+                };
+                AgentToolStep {
+                    name: name.to_string(),
+                    title: "Leer archivo".to_string(),
+                    content: clip_file_for_review_prompt(&path, &text, &args, budget),
+                    ..Default::default()
+                }
+            } else {
+                let planning = spec.plan_mode && !spec.plan_approved;
+                AgentToolStep {
+                    name: name.to_string(),
+                    title: "Leer archivo".to_string(),
+                    content: clip_file_for_edit_prompt(&path, &text, planning),
+                    ..Default::default()
+                }
+            }
+        }
+        NATIVE_TOOL_WRITE_FILE => {
+            if !estarus_rules::natives::tool_args_json_complete(args_json) {
+                let path = resolve_tool_file_path(ctx, &args, fallback_path);
+                return fail_truncated_tool_call(&name, &path);
+            }
+            let path = resolve_tool_file_path(ctx, &args, fallback_path);
+            let content = args
+                .get("content")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            if path.is_empty() {
+                return tool_fail(
+                    &name,
+                    "Falta el argumento path. Incluye path o file_path del archivo.",
+                );
+            }
+            if content.trim().is_empty() {
+                return tool_fail(&name, "Falta el contenido.");
+            }
+            if looks_like_truncation_junk(&content) {
+                return refuse_truncation_junk(ctx, &name, &path);
+            }
+            if content.len() > 8 * 1024 * 1024 {
+                return tool_fail(&name, "Contenido demasiado grande.");
+            }
+            if let Some(parent) = std::path::Path::new(&path).parent() {
+                if let Err(e) = std::fs::create_dir_all(parent) {
+                    return tool_fail(&name, &e.to_string());
+                }
+            }
+            match std::fs::write(&path, &content) {
+                Err(e) => tool_fail(&name, &e.to_string()),
+                Ok(()) => {
+                    let base = format!("Archivo escrito correctamente: {path}\nRuta: {path}");
+                    AgentToolStep {
+                        name: name.to_string(),
+                        title: "Escribir archivo".to_string(),
+                        content: append_build_followup(&base, &path),
+                        preview: Some(
+                            std::path::Path::new(&path)
+                                .file_name()
+                                .map(|b| b.to_string_lossy().to_string())
+                                .unwrap_or_default(),
+                        ),
+                        ..Default::default()
+                    }
+                }
+            }
+        }
+        NATIVE_TOOL_EDIT_FILE | NATIVE_TOOL_APPLY_PATCH => {
+            let path = resolve_tool_file_path(ctx, &args, fallback_path);
+            if path.is_empty() {
+                return tool_fail(&name, "Falta el argumento path.");
+            }
+            let replacements = crate::agent::native_tools::collect_edit_replacements(&args);
+            if replacements.is_empty() {
+                return tool_fail(&name, "Falta old_string/new_string o hunks.");
+            }
+            let data = match std::fs::read_to_string(&path) {
+                Ok(d) => d,
+                Err(e) => {
+                    return tool_fail(&name, &describe_os_path_error(&path, &e.to_string(), false))
+                }
+            };
+            let mut body = data;
+            let mut aplicados = 0;
+            for rep in &replacements {
+                if body.contains(&rep.old) {
+                    body = body.replacen(&rep.old, &rep.new, 1);
+                    aplicados += 1;
+                }
+            }
+            if aplicados == 0 {
+                return tool_fail(
+                    &name,
+                    "old_string no encontrado en el archivo. Lee el archivo primero.",
+                );
+            }
+            if let Err(e) = std::fs::write(&path, &body) {
+                return tool_fail(&name, &e.to_string());
+            }
+            AgentToolStep {
+                name: name.to_string(),
+                title: "Editar archivo".to_string(),
+                content: format!(
+                    "Archivo editado correctamente: {path}\nRuta: {path}\nReemplazos aplicados: {aplicados}"
+                ),
+                preview: Some(
+                    std::path::Path::new(&path)
+                        .file_name()
+                        .map(|b| b.to_string_lossy().to_string())
+                        .unwrap_or_default(),
+                ),
+                ..Default::default()
+            }
+        }
+        NATIVE_TOOL_OPEN_PATH => {
+            let path = resolve_tool_file_path(ctx, &args, fallback_path);
+            if path.is_empty() {
+                return tool_fail(&name, "Falta el argumento path.");
+            }
+            match open_path_exec_default(std::path::Path::new(&path).is_dir(), &path) {
+                Ok(()) => AgentToolStep {
+                    name: name.to_string(),
+                    title: "Abrir".to_string(),
+                    content: format!("Abierto correctamente: {path}"),
+                    ..Default::default()
+                },
+                Err(e) => tool_fail(&name, &format!("Error abriendo {path}: {e}")),
+            }
+        }
+        TOOL_SHELL_CMD | TOOL_SHELL_POWERSHELL => {
+            let command = string_arg(&args, &["command", "comando", "cmd", "script"]);
+            let shell_params = ShellRunParams {
+                turn_root: ctx.turn_root.clone(),
+                global_root: String::new(),
+                sandbox_runner: params.sandbox_runner,
+                sandbox_active: params.sandbox_active,
+                refuse_created: None,
+                recycle_bin: params.recycle_bin,
+                cancelled: params.cancelled.clone(),
+                open_exec: &open_path_exec_default,
+            };
+            let out = run_shell_tool(&shell_params, ctx, &name, &command);
+            AgentToolStep {
+                name: name.to_string(),
+                title: crate::agent::approval::tool_approval_title(&name),
+                content: out,
+                ..Default::default()
+            }
+        }
+        NATIVE_TOOL_WEB_SEARCH => {
+            let query = string_arg(&args, &["query", "q", "search"]);
+            AgentToolStep {
+                name: name.to_string(),
+                title: "Buscó".to_string(),
+                content: crate::agent::web_search::build_web_search_context(&query),
+                ..Default::default()
+            }
+        }
+        NATIVE_TOOL_WEB_FETCH => {
+            let url = string_arg(&args, &["url", "link", "href"]);
+            match crate::agent::web_search::http_get_limited(&url, 512 * 1024) {
+                Ok(body) => {
+                    let text =
+                        crate::agent::exec_tools::strip_html(&String::from_utf8_lossy(&body));
+                    AgentToolStep {
+                        name: name.to_string(),
+                        title: "Leído URL".to_string(),
+                        content: crate::stores::truncate_runes(&text, 8000),
+                        ..Default::default()
+                    }
+                }
+                Err(e) => tool_fail(&name, &e),
+            }
+        }
+        _ => {
+            // MCP y plugins: el despacho extendido va en F8-II.
+            tool_fail(&name, &format!("herramienta no disponible: {name}"))
+        }
+    }
+}
