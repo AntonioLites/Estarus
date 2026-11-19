@@ -35,6 +35,7 @@ pub mod prompt;
 pub mod provider;
 pub mod provider_adapter;
 pub mod ptc;
+pub mod ptc_exec;
 pub mod reviewer_app;
 pub mod round_engine;
 pub mod salvage_app;
