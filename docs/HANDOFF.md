@@ -1,9 +1,10 @@
 # HANDOFF — Estarus (línea Rust)
 
 Fecha: 19/11/2026 · Versión: **0.2.0** (paridad con la 0.1.173 de la línea Go) · Gates en verde.
-Última sesión: 18-19/11/2026 — F5 terminado (el lazo corre e2e) y F6 a falta de un cableado.
-Estado numérico: **727 tests workspace** (365 estarus + 314 rules + 5 runtime + resto),
+Última sesión: 19/11/2026 — F5 terminado, F6 casi, F7 terminado, F8 a falta de Tauri bindings.
+Estado numérico: **763 tests workspace** (396 estarus + 314 rules + 5 runtime + resto),
 `cargo fmt --check` / `clippy --all-targets -D warnings` / `tsc` / `vitest 396/396` en verde.
+Deps añadidas: `windows-sys 0.52` (Win32), `png 0.17` (capturas), `boa_engine 0.20` (run_code), `ureq 2` (HTTP).
 
 ## Qué es esto
 
@@ -46,10 +47,10 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 | F2 | `crates/estarus-runtime` ← `internal/runtime` (2) | ✅ (16/11/2026) |
 | F3 | Stores (config, sessions, journal, knowledge, projects…) | ✅ (17/11/2026) |
 | F4 | Infra + updates (ed25519 con el mismo payload) | ✅ (17/11/2026) |
-| F5 | Agente (turn, frenos, compact, plan, tools, parallel, salvage, journal) | ✅ lazo completo e2e (19/11); el executor `run_code` y `exec_tools` shell real van con F7/F8 |
-| F6 | Wires (OpenAI/Anthropic, web_search, hub) | 🔶 F6a-F6e-2 ✅ (19/11); queda F6f: conectar el motor de ronda al proveedor (va con F8) |
-| F7 | Computer use + SSH (`windows-sys`, ssh_config, Tailscale) | ⬜ |
-| F8 | Service App + bindings (`#[tauri::command]`, `bridge.ts` con `invoke`) | ⬜ |
+| F5 | Agente (turn, frenos, compact, plan, tools, parallel, salvage, journal) | ✅ (19/11) — lazo completo e2e con provider scriptado, 10 baterías de frenos |
+| F6 | Wires (OpenAI/Anthropic, web_search, hub) | 🔶 F6a-F6e-2 ✅ (19/11); queda F6f: motor de ronda conectado al proveedor (con F8-II) |
+| F7 | Computer use + SSH (`windows-sys`, ssh_config, Tailscale) | 🔶 F7a shell real ✅, F7b computer use declarativo ✅, F7c-1 clima ✅, F7c-2 Win32 ✅ (19/11); queda sandbox real + UIA (con F8) |
+| F8 | Service App + bindings (`#[tauri::command]`, `bridge.ts` con `invoke`) | 🔶 F8-I despacho ✅, F8-II run_agent_turn ✅, F8-III hooks/breaker ✅, F8-IVa CU ✅, F8-IVb Tauri/bridge ✅, F8-IVc run_code ✅ (19/11); queda F8-IVd: sandbox real + UIA + puente SSH/GitHub + más bindings |
 | F9 | Ventana/bandeja/cristal multiplataforma (Win/macOS/Linux) | ⬜ (semilla) |
 | F10 | CI + publicación (manifest firmado, seis sitios) | ⬜ |
 | F11 | Validación e2e (build, riel/pestañas 900px, interruptores) | ⬜ |
@@ -481,14 +482,16 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 
 1. Lleer esti HANDOFF (la historia de fase va arriba→abajo; el guion de la fase en curso
    está en «Guion F5 restante» / «F6 (19/11) — EN CURSO») y `docs/INDICE.md`.
-2. **Siguiente paso concreto: F7** — `agent_exec_tools.go` (shell real con `windows-sys`,
-   `runShellToolContext`, `sandbox_windows.go`) y computer use (`SendInput`). El proveedor
-   (F6b), el motor de ronda (F6d) y los dos wires alternativos ya están portados.
-3. Después **F8** — el orquestador `ServiceApp` que monta `CoreTurnServices` (los seams
-   del `run_core_turn`), conecta el motor de ronda al `CompletionsProvider` (F6f), el
-   executor `run_code` (runtime JS, candidato `boa_engine`), los despachos del puente
-   (ssh/github) y los bindings `#[tauri::command]` + `bridge.ts`.
-4. Cerrar F5/F6 en la tabla de arriba cuando F8 monte lo que falta.
+2. **Siguiente paso concreto: F8-IVd** — el sandbox real (`sandbox_windows.go`,
+   555 lln.: CreateRestrictedToken + SetTokenInformation Integridad Baja),
+   la UIA (`computer_use_uia.go`, 759 lln. de COM), los despachos del puente
+   SSH/GitHub (`remote_ssh.go` + `remote_workshop.go`), y el `run_code`
+   executor ya está en `ptc_exec.rs` con boa_engine.
+3. Después **F8-III** — más bindings `#[tauri::command]` para el frontend
+   (cowork sessions, model management, knowledge, projects, plugins, etc.)
+   y la actualización de `bridge.ts` para cubrir todos los interfaces.
+4. Luego **F9** — ventana/bandeja/cristal multiplataforma.
+5. **F10** — CI/publicación, **F11** — validación e2e, **F12** — tag v0.2.0.
 5. Gates → commit → línea en la historia de fase.
 6. **Convención de commits:** `F<N> (parcial <x>): <qué> ← <ficheros Go> (<detalles>; <N> tests)`.
 
@@ -514,6 +517,12 @@ crates/estarus/src/agent/
 ├── compact_semantic.rs     # resumen semántico con caché + bitácora
 ├── plan.rs / approval.rs / undo.rs / parallel.rs / search_budget.rs / turn_state.rs
 ├── policy.rs / profiles.rs / tool_steps.rs / tools.rs / tools_kit.rs / mcp.rs
+├── win32.rs               # SendInput/GDI/EnumWindows/Monitors (windows-sys)
+├── wire_openai.rs         # wire /v1/responses
+├── wire_anthropic.rs      # wire /v1/messages
+├── service.rs             # el despacho de herramientas (execNativeToolCore) + run_agent_turn
+├── ptc_exec.rs            # run_code executor con boa_engine
+├── salvage_app.rs / reviewer_app.rs / bridge.rs / exec_tools.rs / local_ai.rs (stores/)
 └── ... (compact, edit_*, finalize, fs_actions, git, grep_find, mcp, messages_normalize, …)
 ```
 
@@ -521,4 +530,5 @@ Los seams que F8 debe conectar: `CoreTurnServices` (core_turn.rs) — provider,
 execute_batch (el despacho del lote), dispatch_tool, dispatch_salvage, policy/cowork/
 plan_gate, workspace_root_for_session, step_tools (el kit), bridge_hosts/github_account/
 remote_turn, finalize_todos/reset_plan/write_transcript/emit_final, notify_changes,
-force_rewrite. Todo está listo para montarse sin tocar el lazo.
+force_rewrite. **`run_agent_turn` en service.rs ya los monta** — F8-IVd añade el
+sandbox real (SandboxRunner), la UIA, y los despachos del puente al mismo struct.
