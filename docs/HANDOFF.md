@@ -400,6 +400,10 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
     get/set_workspace_root, get/set_chat_reasoning, get/set_sandbox_state,
     get_app_version) + `AppState` gestionado por Tauri + `bridge.ts` con
     Proxy que convierte method calls a Tauri invoke (camelCase → snake_case).
+  - **F8-II:** localAI store ← `local_ai.go`: config persistente del
+    modelo/proveedor/URL/API key con `LocalAIConfig`, `resolve_active_chat_model`,
+    `local_chat_ready` por proveedor, `normalizeAIProvider`. El subprocess
+    de Estarus y LM Studio van con F8-III. 5 tests. **396 tests en estarus.**
   - **F8-IVc (pendiente):** el executor `run_code` (runtime JS), el sandbox
     real (token restringido), la UIA (COM), y los despachos del puente
     SSH/GitHub.
