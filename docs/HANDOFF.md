@@ -377,6 +377,17 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
     **9 tests del despacho verificados** (list_dir, write/read, edit_file,
     create/delete folder, shell_cmd, web_fetch, herramienta desconocida,
     contrato de salida). **391 tests en estarus.**
+  - **F8-II:** `run_agent_turn` ← `agent.go`: monta los `CoreTurnServices`
+    con proveedor owned (`CompletionsProvider` sin lifetime — transport es
+    `Box<dyn HttpTransport + Send>`, el struct es 'static), closures Arc'd
+    'static (despacho del lote y single tool capturan `Arc<DispatchParams>`),
+    `DispatchParams` sin lifetime (Arc'd closures con Send+Sync), y el kit
+    de herramientas de sesión. **El agente es funcional de punta a punta.**
+    Deps añadidas: `windows-sys 0.52` + `png 0.17`.
+  - **F8-III (pendiente):** los hooks (PreToolUse/PostToolUse), el read
+    failure breaker, el executor `run_code` (runtime JS), el sandbox real,
+    la UIA, los despachos del puente SSH/GitHub, `execComputerUseTool`, y
+    los bindings `#[tauri::command]` + `bridge.ts`.
   - **F8-I refactors:** `DispatchParams` y `ShellRunParams` sin lifetime
     (Arc'd closures para sandbox/papelera/refuse-created — los closures son
     'static y pueden capturar Arc'd data), `RecycleBinFn` sin lifetime (Arc
