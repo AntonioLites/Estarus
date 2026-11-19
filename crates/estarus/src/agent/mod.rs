@@ -46,6 +46,7 @@ pub mod turn_state;
 pub mod undo;
 pub mod web_search;
 pub mod wire;
+pub mod wire_anthropic;
 pub mod wire_openai;
 pub mod wires;
 
