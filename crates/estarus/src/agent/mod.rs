@@ -34,6 +34,7 @@ pub mod provider;
 pub mod provider_adapter;
 pub mod ptc;
 pub mod reviewer_app;
+pub mod round_engine;
 pub mod salvage_app;
 pub mod search_budget;
 pub mod tool_contract;
