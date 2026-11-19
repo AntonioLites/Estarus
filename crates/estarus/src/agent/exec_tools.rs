@@ -336,10 +336,7 @@ mod tests {
     use super::*;
     use crate::tests_support::{env_lock, temp_dir};
 
-    fn params<'a>(
-        dir: &str,
-        recycle_bin: Option<&'a dyn Fn(&str) -> Result<(), String>>,
-    ) -> ShellRunParams<'a> {
+    fn params<'a>(dir: &str, recycle_bin: Option<RecycleBinSeam<'a>>) -> ShellRunParams<'a> {
         ShellRunParams {
             turn_root: Some(dir.to_string()),
             global_root: dir.to_string(),
