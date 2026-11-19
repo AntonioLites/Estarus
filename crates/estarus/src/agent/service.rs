@@ -536,7 +536,11 @@ pub fn run_agent_turn(
     let params = std::sync::Arc::new(DispatchParams {
         global_root: workspace_root.to_string(),
         sandbox_active,
-        sandbox_runner: None,
+        sandbox_runner: Some(std::sync::Arc::new(
+            |kind: &str, command: &str, dir: &str| {
+                super::sandbox::run_sandboxed_shell_tool(kind, command, dir)
+            },
+        )),
         recycle_bin: None,
         ctx_window,
         cancelled: ctx.cancelled.clone(),

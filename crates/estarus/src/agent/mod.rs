@@ -39,6 +39,7 @@ pub mod ptc_exec;
 pub mod reviewer_app;
 pub mod round_engine;
 pub mod salvage_app;
+pub mod sandbox;
 pub mod search_budget;
 pub mod service;
 pub mod tool_contract;
