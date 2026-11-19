@@ -374,6 +374,9 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
     web_search, open_path). El contrato de salida (sin vacíos) incluido.
     Los hooks PreToolUse/PostToolUse y el read failure breaker van con
     F8-II junto con los bindings Tauri.
+    **9 tests del despacho verificados** (list_dir, write/read, edit_file,
+    create/delete folder, shell_cmd, web_fetch, herramienta desconocida,
+    contrato de salida). **391 tests en estarus.**
 - **Guion F5 restante (tras 5f):**
   *Portado ya (además del lote de la mañana):* `parallel` (tabla de
   concurrencia + lote con hilos prestados), `approval` (gate por sesión R37,
