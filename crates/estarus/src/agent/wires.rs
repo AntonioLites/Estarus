@@ -434,6 +434,15 @@ fn completions_tool_images_to_user_vec(messages: &[ChatMessage]) -> Vec<ChatMess
     crate::agent::core_turn::completions_tool_images_to_user(messages)
 }
 
+/// Un delta de tool_call del stream (índice, id, nombre, trozo de args).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ToolCallDelta {
+    pub index: usize,
+    pub id: String,
+    pub name: String,
+    pub arguments_delta: String,
+}
+
 /// El chunk del stream chat-completions ya pelado.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CompletionsChunk {
@@ -443,6 +452,8 @@ pub struct CompletionsChunk {
     pub usage_prompt_tokens: i32,
     pub usage_completion_tokens: i32,
     pub has_usage: bool,
+    pub finish_reason: String,
+    pub tool_calls: Vec<ToolCallDelta>,
 }
 
 /// `parseChatCompletionsChunk`: pelado de un evento `data:` del stream. Los
@@ -476,6 +487,40 @@ pub fn parse_chat_completions_chunk(data: &str) -> Option<CompletionsChunk> {
         Some(c) => c,
         None => return Some(out),
     };
+    if let Some(fr) = choice.get("finish_reason").and_then(|v| v.as_str()) {
+        out.finish_reason = fr.to_string();
+    }
+    if let Some(tcs) = choice
+        .get("delta")
+        .and_then(|d| d.get("tool_calls"))
+        .and_then(|v| v.as_array())
+    {
+        for tc in tcs {
+            let index = tc.get("index").and_then(|v| v.as_i64()).unwrap_or(0).max(0) as usize;
+            let id = tc
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let function = tc.get("function");
+            let name = function
+                .and_then(|f| f.get("name"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let args = function
+                .and_then(|f| f.get("arguments"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            out.tool_calls.push(ToolCallDelta {
+                index,
+                id,
+                name,
+                arguments_delta: args,
+            });
+        }
+    }
     let delta = choice.get("delta");
     let message = choice.get("message");
     let text = |holder: Option<&serde_json::Value>, keys: &[&str]| -> String {

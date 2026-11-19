@@ -30,6 +30,7 @@ pub mod plugin_tools;
 pub mod policy;
 pub mod profiles;
 pub mod prompt;
+pub mod provider;
 pub mod provider_adapter;
 pub mod ptc;
 pub mod reviewer_app;
