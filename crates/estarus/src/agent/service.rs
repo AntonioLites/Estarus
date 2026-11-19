@@ -354,7 +354,7 @@ pub fn exec_native_tool_core(
                 Err(e) => tool_fail(&name, &format!("Error abriendo {path}: {e}")),
             }
         }
-        TOOL_SHELL_CMD | TOOL_SHELL_POWERSHELL => {
+        "run_cmd" | "run_powershell" | TOOL_SHELL_CMD | TOOL_SHELL_POWERSHELL => {
             let command = string_arg(&args, &["command", "comando", "cmd", "script"]);
             let shell_params = ShellRunParams {
                 turn_root: ctx.turn_root.clone(),
@@ -403,5 +403,202 @@ pub fn exec_native_tool_core(
             // MCP y plugins: el despacho extendido va en F8-II.
             tool_fail(&name, &format!("herramienta no disponible: {name}"))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests_support::temp_dir;
+
+    fn ctx(dir: &str) -> TurnContext {
+        TurnContext::with_identity("s-disp", "t-disp").with_turn_root(dir)
+    }
+
+    fn params(dir: &str) -> DispatchParams<'static> {
+        DispatchParams {
+            global_root: dir.to_string(),
+            sandbox_active: false,
+            sandbox_runner: None,
+            recycle_bin: None,
+            ctx_window: 131072,
+            cancelled: None,
+        }
+    }
+
+    #[test]
+    fn test_dispatch_list_dir() {
+        let dir = temp_dir("svc_list");
+        let ctx = ctx(&dir);
+        let p = params(&dir);
+        let step = execute_native_tool_with_fallback(
+            &ctx,
+            &p,
+            "list_dir",
+            &serde_json::json!({"path": dir}).to_string(),
+            "",
+        );
+        assert_eq!(step.name, "list_dir");
+        assert!(step.content.contains("Contenido de"), "{:?}", step.content);
+    }
+
+    #[test]
+    fn test_dispatch_write_read_file() {
+        let dir = temp_dir("svc_write");
+        let ctx = ctx(&dir);
+        let p = params(&dir);
+        let path = format!("{dir}\\prueba.md");
+        let step = execute_native_tool_with_fallback(
+            &ctx,
+            &p,
+            "write_file",
+            &serde_json::json!({"path": path, "content": "hola mundo"}).to_string(),
+            "",
+        );
+        assert!(
+            step.content.contains("Archivo escrito correctamente"),
+            "{:?}",
+            step.content
+        );
+        let data = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(data, "hola mundo");
+        // Leerlo de vuelta.
+        let step = execute_native_tool_with_fallback(
+            &ctx,
+            &p,
+            "read_file",
+            &serde_json::json!({"path": path}).to_string(),
+            "",
+        );
+        assert!(step.content.contains("hola mundo"), "{:?}", step.content);
+    }
+
+    #[test]
+    fn test_dispatch_edit_file() {
+        let dir = temp_dir("svc_edit");
+        let ctx = ctx(&dir);
+        let p = params(&dir);
+        let path = format!("{dir}\\edit.md");
+        std::fs::write(&path, "contenido original").unwrap();
+        let step = execute_native_tool_with_fallback(
+            &ctx,
+            &p,
+            "edit_file",
+            &serde_json::json!({"path": path, "old_string": "original", "new_string": "editado"})
+                .to_string(),
+            "",
+        );
+        assert!(
+            step.content.contains("editado correctamente"),
+            "{:?}",
+            step.content
+        );
+        let data = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(data, "contenido editado");
+    }
+
+    #[test]
+    fn test_dispatch_create_delete_folder() {
+        let dir = temp_dir("svc_fs");
+        let ctx = ctx(&dir);
+        let p = params(&dir);
+        let path = format!("{dir}\\nueva-carpeta");
+        let step = execute_native_tool_with_fallback(
+            &ctx,
+            &p,
+            "create_folder",
+            &serde_json::json!({"path": path}).to_string(),
+            "",
+        );
+        assert!(step.content.contains("creada"), "{:?}", step.content);
+        assert!(std::path::Path::new(&path).is_dir());
+        // Borrar con papelera no disponible → la interceptación del Go da
+        // "No se ha borrado de forma permanente" (paridad con el Go sin papelera).
+        let step = execute_native_tool_with_fallback(
+            &ctx,
+            &p,
+            "delete_path",
+            &serde_json::json!({"path": path}).to_string(),
+            "",
+        );
+        assert!(
+            step.content.contains("Papelera") || step.content.contains("No se ha borrado"),
+            "{:?}",
+            step.content
+        );
+    }
+
+    #[test]
+    fn test_dispatch_shell_echo() {
+        let dir = temp_dir("svc_shell");
+        let ctx = ctx(&dir);
+        let p = params(&dir);
+        let step = execute_native_tool_with_fallback(
+            &ctx,
+            &p,
+            "shell_cmd",
+            r#"{"command":"echo desde-el-service"}"#,
+            "",
+        );
+        assert!(
+            step.content.contains("desde-el-service"),
+            "{:?}",
+            step.content
+        );
+    }
+
+    #[test]
+    fn test_dispatch_shell_blocked() {
+        let dir = temp_dir("svc_blocked");
+        let ctx = ctx(&dir);
+        let p = params(&dir);
+        let step = execute_native_tool_with_fallback(
+            &ctx,
+            &p,
+            "shell_cmd",
+            r#"{"command":"format c: /y"}"#,
+            "",
+        );
+        assert!(step.content.contains("bloqueado"), "{:?}", step.content);
+    }
+
+    #[test]
+    fn test_dispatch_web_fetch_url_invalida() {
+        let dir = temp_dir("svc_fetch");
+        let ctx = ctx(&dir);
+        let p = params(&dir);
+        let step =
+            execute_native_tool_with_fallback(&ctx, &p, "web_fetch", r#"{"url":"no-es-url"}"#, "");
+        assert!(step.content.starts_with("Error:"), "{:?}", step.content);
+    }
+
+    #[test]
+    fn test_dispatch_herramienta_desconocida() {
+        let dir = temp_dir("svc_unknown");
+        let ctx = ctx(&dir);
+        let p = params(&dir);
+        let step = execute_native_tool_with_fallback(&ctx, &p, "herramienta_inventada", "{}", "");
+        assert!(step.content.contains("no disponible"), "{:?}", step.content);
+    }
+
+    #[test]
+    fn test_dispatch_contrato_salida_sin_vacios() {
+        // El contrato de salida: nunca un content vacío.
+        let dir = temp_dir("svc_empty");
+        let ctx = ctx(&dir);
+        let p = params(&dir);
+        // Una tool que produzca salida vacía (p. ej. echo vacío).
+        let step = execute_native_tool_with_fallback(
+            &ctx,
+            &p,
+            "shell_cmd",
+            r#"{"command":"cmd /C exit 0"}"#,
+            "",
+        );
+        assert!(
+            !step.content.trim().is_empty(),
+            "contrato: {:?}",
+            step.content
+        );
     }
 }
