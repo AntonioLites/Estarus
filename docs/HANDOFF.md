@@ -275,6 +275,25 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
     `&mut dyn` usan aliases con objeto `+ 'static` (la invarianza de
     `Option<&mut dyn>` re-ligaba la vida del reborrow a la del struct entero y
     cruzaba iteraciones del bucle).
+- **F6 (19/11) — EN CURSO.** Los wires (OpenAI-compatible primero; Anthropic y
+  /v1/responses después).
+  - **F6a:** wires parte pura ← `wires/model_limits.go`, `post_retry.go`,
+    `helpers.go`, `chat_reasoning.go`, `wire_anthropic.go`: presupuesto de
+    tokens (`resolve_completion_max_tokens`, `clamp_agent_tool_round_tokens`),
+    flags de razonamiento y `/no_think`, `split_chat_system`, errores de
+    producto (`format_quota_error`, `chat_http_error` — la Centralita nunca
+    dice «motor local»), `readable_command_error`/ANSI, tabla de reintentos
+    P0-4, el parser del chunk SSE chat-completions (cuatro caminos del delta +
+    usage + finish_reason + tool_calls deltas) y el parser batch. 11 tests.
+  - **F6b:** el proveedor chat-completions ← `ai_chat_stream.go` +
+    `ai_chat_tools_stream.go`: `CompletionsProvider` implementando
+    `ProviderAdapter` (SSE con deltas content/reasoning y usage del chunk
+    final, acumulación de tool_calls por index como el roundLiveEngine,
+    reintentos con Retry-After techo 8 s, errores de dial/timeout por
+    proveedor, recaída batch de Centralita con `emitSyntheticStreamReplay`,
+    cancelación del turno). Transporte `HttpTransport` inyectable +
+    `UreqTransport` real (dep `ureq`). 7 tests con mock canned (el `httptest`
+    del Go). **344 tests en estarus.**
 - **Guion F5 restante (tras 5f):**
   *Portado ya (además del lote de la mañana):* `parallel` (tabla de
   concurrencia + lote con hilos prestados), `approval` (gate por sesión R37,
