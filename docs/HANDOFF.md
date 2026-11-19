@@ -340,10 +340,21 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
     mapas VK y `parseKeyPress` con compases y teclas extendidas). Las llamadas
     Win32 (`SendInput`/GDI/UIA) van detrás del trait `ComputerUseExec` que
     conecta F8. 8 tests. **380 tests en estarus.**
-  - **F7c (pendiente):** las llamadas Win32 reales (SendInput, GDI, UIA) —
-    el único bloque de F7 que queda —, el sandbox real (`sandbox_windows.go`:
-    token restringido + integridad Baja, `runSandboxedShellTool`) y la
-    herramienta del clima (Open-Meteo).
+  - **F7c-1:** clima Open-Meteo ← `agent_exec_tools.go`
+    (`looks_like_weather_query`, `extract_place_hint` con la regex del Go,
+    `parse_open_meteo_geo/forecast` canned, `weather_text` verbatim,
+    `build_weather_tool_context` con los dos GET sobre http_get_limited).
+    2 tests. **382 tests en estarus.**
+  - **F7c-2 (pendiente, el único bloque que queda de F7):** las llamadas
+    Win32 reales con `windows-sys` — `SendInput` (sendMouseInput/sendKeyInput
+    con las structs mouseINPUT/keyboardINPUT del Go), GDI para capturas
+    (captureVirtualScreen/grabDCIntoRGBA/dibIntoRGBA con PNG encoding — el
+    Go usa image/png; Rust necesita `png` o `image` crate), enumeración de
+    monitores (EnumDisplayMonitors) y ventanas (EnumWindows con títulos y
+    pid), y el sandbox real (`sandbox_windows.go`: CreateRestrictedToken +
+    SetTokenInformation Integridad Baja, `runSandboxedShellTool`) que entra
+    en el seam `SandboxRunner` ya preparado en F7a. Después de esto, F7 queda
+    cerrado y solo queda F8.
 - **Guion F5 restante (tras 5f):**
   *Portado ya (además del lote de la mañana):* `parallel` (tabla de
   concurrencia + lote con hilos prestados), `approval` (gate por sesión R37,
