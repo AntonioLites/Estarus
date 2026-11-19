@@ -155,8 +155,8 @@ impl ToolsStreamState {
 /// El proveedor chat-completions (el `activeAgentProvider` de la vía
 /// OpenAI-compatible de Go). El modelo que viaja al wire lo pasa el caller en
 /// cada llamada (`sendModel` resuelto por el orquestador).
-pub struct CompletionsProvider<'a> {
-    pub transport: &'a mut dyn HttpTransport,
+pub struct CompletionsProvider {
+    pub transport: Box<dyn HttpTransport + Send>,
     /// La URL del motor (sin `/chat/completions`).
     pub server_url: String,
     /// El token Bearer (Centralita).
@@ -168,7 +168,7 @@ pub struct CompletionsProvider<'a> {
     pub round_timeout_ms: u64,
 }
 
-impl<'a> CompletionsProvider<'a> {
+impl CompletionsProvider {
     fn post_with_retry(
         &self,
         body: &[u8],
@@ -461,7 +461,7 @@ fn emit_synthetic_stream_replay(ctx: &TurnContext, content: &str, reasoning: &st
     );
 }
 
-impl<'a> ProviderAdapter for CompletionsProvider<'a> {
+impl ProviderAdapter for CompletionsProvider {
     fn complete(
         &mut self,
         ctx: &TurnContext,
@@ -505,7 +505,7 @@ mod tests {
     /// Transporte canned (el `httptest` del Go).
     struct MockTransport {
         responses: std::sync::Mutex<Vec<CannedResponse>>,
-        peticiones: std::sync::Mutex<Vec<(String, String)>>,
+        peticiones: std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>,
     }
 
     impl MockTransport {
@@ -557,9 +557,9 @@ mod tests {
         b
     }
 
-    fn provider<'a>(transport: &'a mut MockTransport, reasoning: bool) -> CompletionsProvider<'a> {
+    fn provider(transport: MockTransport, reasoning: bool) -> CompletionsProvider {
         CompletionsProvider {
-            transport,
+            transport: Box::new(transport),
             server_url: "http://motor.test".into(),
             auth: String::new(),
             provider: "local".into(),
@@ -576,7 +576,7 @@ mod tests {
     fn test_chat_complete_stream() {
         // Espejo de la vía SSE de chatCompletionStream: deltas content +
         // reasoning y usage del chunk final.
-        let mut transport = MockTransport {
+        let transport = MockTransport {
             responses: std::sync::Mutex::new(vec![MockTransport::sse(
                 200,
                 "",
@@ -587,9 +587,10 @@ mod tests {
                     r#"{"usage":{"prompt_tokens":12,"completion_tokens":34}}"#,
                 ]),
             )]),
-            peticiones: std::sync::Mutex::new(Vec::new()),
+            peticiones: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
         };
-        let mut prov = provider(&mut transport, true);
+        let peticiones = transport.peticiones.clone();
+        let mut prov = provider(transport, true);
         let msgs = vec![ChatMessage {
             role: "user".into(),
             content: "saluda".into(),
@@ -602,7 +603,7 @@ mod tests {
         assert_eq!(got.reasoning, "pensando"); // finalize recorta
         assert_eq!(got.prompt_tokens, 12);
         assert_eq!(got.completion_tokens, 34);
-        let peticiones = transport.peticiones.lock().unwrap();
+        let peticiones = peticiones.lock().unwrap();
         assert_eq!(peticiones.len(), 1, "una sola petición");
         assert!(peticiones[0].0.ends_with("/chat/completions"));
         assert!(peticiones[0].1.contains(r#""stream":true"#));
@@ -611,17 +612,17 @@ mod tests {
     #[test]
     fn test_chat_complete_cancelled() {
         // El turno cancelado corta el stream con «generación detenida».
-        let mut transport = MockTransport {
+        let transport = MockTransport {
             responses: std::sync::Mutex::new(vec![MockTransport::sse(
                 200,
                 "",
                 &sse_body(&[r#"{"choices":[{"delta":{"content":"a"}}]}"#]),
             )]),
-            peticiones: std::sync::Mutex::new(Vec::new()),
+            peticiones: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
         };
-        let mut prov = provider(&mut transport, true);
         let mut turn = TurnContext::with_identity("s", "t");
         turn.cancelled = Some(Arc::new(AtomicBool::new(true)));
+        let mut prov = provider(transport, true);
         let msgs = vec![ChatMessage {
             role: "user".into(),
             content: "saluda".into(),
@@ -634,7 +635,7 @@ mod tests {
     #[test]
     fn test_chat_complete_fallback_batch() {
         // Espejo de la recaída de Centralita: stream vacío → batch → replay.
-        let mut transport = MockTransport {
+        let transport = MockTransport {
             responses: std::sync::Mutex::new(vec![
                 MockTransport::sse(200, "", &sse_body(&[])),
                 Ok((
@@ -643,9 +644,10 @@ mod tests {
                     r#"{"choices":[{"message":{"content":"del batch","reasoning_content":""}}],"usage":{"prompt_tokens":3,"completion_tokens":4}}"#.to_string(),
                 )),
             ]),
-            peticiones: std::sync::Mutex::new(Vec::new()),
+            peticiones: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
         };
-        let mut prov = provider(&mut transport, true);
+        let peticiones = transport.peticiones.clone();
+        let mut prov = provider(transport, true);
         let msgs = vec![ChatMessage {
             role: "user".into(),
             content: "hola".into(),
@@ -654,7 +656,7 @@ mod tests {
         let got = prov.chat_complete(&ctx(), "m1", &msgs, 0.3, 0).unwrap();
         assert_eq!(got.content, "del batch");
         assert_eq!(got.completion_tokens, 4);
-        let peticiones = transport.peticiones.lock().unwrap();
+        let peticiones = peticiones.lock().unwrap();
         assert_eq!(peticiones.len(), 2);
         assert!(
             peticiones[1].1.contains(r#""stream":false"#),
@@ -665,15 +667,16 @@ mod tests {
     #[test]
     fn test_error_de_cuota_no_reintenta() {
         // El 400 sale tal cual formateado y SIN reintentos.
-        let mut transport = MockTransport {
+        let transport = MockTransport {
             responses: std::sync::Mutex::new(vec![MockTransport::sse(
                 400,
                 "",
                 r#"{"error":{"message":"quota_exceeded"}}"#,
             )]),
-            peticiones: std::sync::Mutex::new(Vec::new()),
+            peticiones: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
         };
-        let mut prov = provider(&mut transport, true);
+        let peticiones = transport.peticiones.clone();
+        let mut prov = provider(transport, true);
         let msgs = vec![ChatMessage {
             role: "user".into(),
             content: "hola".into(),
@@ -681,14 +684,14 @@ mod tests {
         }];
         let err = prov.chat_complete(&ctx(), "m1", &msgs, 0.3, 0).unwrap_err();
         assert!(err.contains("Cuota de tokens agotada"), "{err}");
-        assert_eq!(transport.peticiones.lock().unwrap().len(), 1);
+        assert_eq!(peticiones.lock().unwrap().len(), 1);
     }
 
     #[test]
     fn test_tools_stream() {
         // Espejo de chatCompletionToolsStream: los deltas de tool_calls se
         // acumulan por index y el finish_reason llega al resultado.
-        let mut transport = MockTransport {
+        let transport = MockTransport {
             responses: std::sync::Mutex::new(vec![MockTransport::sse(
                 200,
                 "",
@@ -699,9 +702,10 @@ mod tests {
                     r#"{"usage":{"prompt_tokens":7,"completion_tokens":9}}"#,
                 ]),
             )]),
-            peticiones: std::sync::Mutex::new(Vec::new()),
+            peticiones: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
         };
-        let mut prov = provider(&mut transport, true);
+        let peticiones = transport.peticiones.clone();
+        let mut prov = provider(transport, true);
         let msgs = vec![ChatMessage {
             role: "user".into(),
             content: "escribe".into(),
@@ -719,22 +723,23 @@ mod tests {
         assert_eq!(got.prompt_tokens, 7);
         assert_eq!(got.completion_tokens, 9);
         // tool_choice no-auto viaja en el payload.
-        let peticiones = transport.peticiones.lock().unwrap();
+        let peticiones = peticiones.lock().unwrap();
         assert!(peticiones[0].1.contains(r#""tools""#));
     }
 
     #[test]
     fn test_dial_error_mensaje_por_proveedor() {
         // Los textos de chatHTTPError salen del proveedor tras los reintentos.
-        let mut transport = MockTransport {
+        let transport = MockTransport {
             responses: std::sync::Mutex::new(vec![
                 Err(HttpError::Timeout),
                 Err(HttpError::Timeout),
                 Err(HttpError::Timeout),
             ]),
-            peticiones: std::sync::Mutex::new(Vec::new()),
+            peticiones: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
         };
-        let mut prov = provider(&mut transport, true);
+        let peticiones = transport.peticiones.clone();
+        let mut prov = provider(transport, true);
         let msgs = vec![ChatMessage {
             role: "user".into(),
             content: "hola".into(),
@@ -743,13 +748,13 @@ mod tests {
         let err = prov.chat_complete(&ctx(), "m1", &msgs, 0.3, 0).unwrap_err();
         assert!(err.contains("motor local tardó"), "{err}");
         // Dial + 2 reintentos = 3 intentos antes de rendirse.
-        assert_eq!(transport.peticiones.lock().unwrap().len(), 3);
+        assert_eq!(peticiones.lock().unwrap().len(), 3);
     }
 
     #[test]
     fn test_reintento_429_con_retry_after() {
         // El 429 con Retry-After corto reintenta y sale por la 2ª respuesta.
-        let mut transport = MockTransport {
+        let transport = MockTransport {
             responses: std::sync::Mutex::new(vec![
                 MockTransport::sse(429, "1", r#"{}"#),
                 MockTransport::sse(
@@ -758,9 +763,10 @@ mod tests {
                     &sse_body(&[r#"{"choices":[{"delta":{"content":"ok"}}]}"#]),
                 ),
             ]),
-            peticiones: std::sync::Mutex::new(Vec::new()),
+            peticiones: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
         };
-        let mut prov = provider(&mut transport, true);
+        let peticiones = transport.peticiones.clone();
+        let mut prov = provider(transport, true);
         let msgs = vec![ChatMessage {
             role: "user".into(),
             content: "hola".into(),
@@ -768,6 +774,6 @@ mod tests {
         }];
         let got = prov.chat_complete(&ctx(), "m1", &msgs, 0.3, 0).unwrap();
         assert_eq!(got.content, "ok");
-        assert_eq!(transport.peticiones.lock().unwrap().len(), 2);
+        assert_eq!(peticiones.lock().unwrap().len(), 2);
     }
 }
