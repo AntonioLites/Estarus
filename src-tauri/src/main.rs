@@ -1,13 +1,43 @@
 //! `src-tauri` — la ventana, la bandeja y'l cristal (paridá de `main.go`).
 //! F0: esquema mínimo que compila; los comandos del service anúdense en F8.
 
+mod commands;
+
+use commands::AppState;
+use std::sync::Mutex;
+use tauri::Manager;
 use tauri::WebviewUrl;
 use tauri::WebviewWindowBuilder;
 
 fn main() {
-    let mut builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(
-        |_app, _args, _plugins| {},
-    ));
+    let state = AppState {
+        server_url: String::new(),
+        auth: String::new(),
+        provider_key: "local".to_string(),
+        reasoning_enabled: true,
+        ctx_window: 131072,
+        active_model: String::new(),
+        workspace_root: String::new(),
+        sandbox_enabled: false,
+    };
+
+    let mut builder = tauri::Builder::default()
+        .manage(Mutex::new(state))
+        .invoke_handler(tauri::generate_handler![
+            commands::run_agent_turn,
+            commands::get_taller_rules,
+            commands::list_agent_tools,
+            commands::get_app_version,
+            commands::get_workspace_root,
+            commands::set_workspace_root,
+            commands::get_chat_reasoning_enabled,
+            commands::set_chat_reasoning_enabled,
+            commands::get_sandbox_state,
+            commands::set_sandbox_state,
+        ])
+        .plugin(tauri_plugin_single_instance::init(
+            |_app, _args, _plugins| {},
+        ));
 
     builder = builder.setup(|app| {
         let _window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
