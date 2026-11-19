@@ -196,6 +196,7 @@ pub fn openai_responses_tools(tools: &[serde_json::Value]) -> Vec<serde_json::Va
 }
 
 /// `OpenaiResponsesBody`: el body de la petición.
+#[allow(clippy::too_many_arguments)] // misma forma que el Go
 pub fn openai_responses_body(
     model: &str,
     instructions: &str,
@@ -429,24 +430,19 @@ pub fn flatten_openai_output(items: &[OpenaiOutputItem]) -> (String, String) {
                     let kind = block.get("type").and_then(|v| v.as_str()).unwrap_or("");
                     let value = block.get("text").and_then(|v| v.as_str()).unwrap_or("");
                     match kind {
-                        "output_text" => {
-                            if !value.is_empty() {
-                                text.push_str(value);
-                            }
-                        }
-                        "reasoning" | "summary_text" => {
-                            if !value.is_empty() {
-                                think.push_str(value);
-                            }
-                        }
+                        "output_text" if !value.is_empty() => text.push_str(value),
+                        "reasoning" | "summary_text" if !value.is_empty() => think.push_str(value),
                         _ => {}
                     }
                 }
             }
             "reasoning" => {
                 for block in &item.content {
-                    let value = block.get("text").and_then(|v| v.as_str()).unwrap_or("");
-                    if !value.is_empty() {
+                    if let Some(value) = block
+                        .get("text")
+                        .and_then(|v| v.as_str())
+                        .filter(|v| !v.is_empty())
+                    {
                         think.push_str(value);
                     }
                 }
