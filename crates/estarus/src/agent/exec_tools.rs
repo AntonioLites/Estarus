@@ -330,6 +330,157 @@ fn cancelled_flag(_flag: &Arc<AtomicBool>) -> bool {
     false
 }
 
+// ---------------------------------------------------------------------------
+// El clima (Open-Meteo, sin API key) — agent_exec_tools.go
+// ---------------------------------------------------------------------------
+
+/// `looksLikeWeatherQuery`.
+pub fn looks_like_weather_query(prompt: &str) -> bool {
+    let lower = prompt.to_lowercase();
+    const HINTS: [&str; 9] = [
+        "tiempo",
+        "clima",
+        "temperatura",
+        "llueve",
+        "lluvia",
+        "meteorolog",
+        "hace calor",
+        "hace frío",
+        "hace frio",
+    ];
+    HINTS.iter().any(|hint| lower.contains(hint))
+}
+
+/// `extractPlaceHint`.
+pub fn extract_place_hint(prompt: &str) -> String {
+    let lower = prompt.to_lowercase();
+    static PLACE_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static NOISE_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let place_re = PLACE_RE
+        .get_or_init(|| regex::Regex::new(r"(?i)(?:en|de|para)\s+([a-záéíóúñü\s]{2,40})").unwrap());
+    let noise_re = NOISE_RE.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b(hoy|mañana|ahora|esta\s+semana|el\s+tiempo|el\s+clima)\b")
+            .unwrap()
+    });
+    if let Some(m) = place_re.captures(&lower) {
+        let mut place = m
+            .get(1)
+            .map(|g| g.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        place = noise_re.replace_all(&place, "").trim().to_string();
+        if !place.is_empty() {
+            return place;
+        }
+    }
+    "Sevilla".to_string()
+}
+
+/// El parse puro del geo de Open-Meteo (testable canned).
+pub fn parse_open_meteo_geo(body: &str) -> Option<(String, String, f64, f64)> {
+    #[derive(serde::Deserialize)]
+    struct GeoResult {
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        country: String,
+        #[serde(default)]
+        latitude: f64,
+        #[serde(default)]
+        longitude: f64,
+    }
+    #[derive(serde::Deserialize)]
+    struct Geo {
+        #[serde(default)]
+        results: Vec<GeoResult>,
+    }
+    let Ok(geo) = serde_json::from_str::<Geo>(body) else {
+        return None;
+    };
+    geo.results
+        .into_iter()
+        .next()
+        .map(|s| (s.name, s.country, s.latitude, s.longitude))
+}
+
+/// El parse puro del forecast de Open-Meteo (testable canned).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct WeatherCurrent {
+    pub time: String,
+    pub temperature: f64,
+    pub humidity: f64,
+    pub weather_code: i64,
+    pub wind_speed: f64,
+}
+
+pub fn parse_open_meteo_forecast(body: &str) -> Option<WeatherCurrent> {
+    #[derive(serde::Deserialize)]
+    struct Current {
+        #[serde(default)]
+        time: String,
+        #[serde(default, rename = "temperature_2m")]
+        temperature: f64,
+        #[serde(default, rename = "relative_humidity_2m")]
+        humidity: f64,
+        #[serde(default, rename = "weather_code")]
+        weather_code: i64,
+        #[serde(default, rename = "wind_speed_10m")]
+        wind_speed: f64,
+    }
+    #[derive(serde::Deserialize)]
+    struct Forecast {
+        #[serde(default)]
+        current: Option<Current>,
+    }
+    let Ok(forecast) = serde_json::from_str::<Forecast>(body) else {
+        return None;
+    };
+    forecast.current.map(|c| WeatherCurrent {
+        time: c.time,
+        temperature: c.temperature,
+        humidity: c.humidity,
+        weather_code: c.weather_code,
+        wind_speed: c.wind_speed,
+    })
+}
+
+/// El texto del clima ya parseado (el Sprintf final del Go).
+pub fn weather_text(name: &str, country: &str, current: &WeatherCurrent) -> String {
+    format!(
+        "Clima en vivo (Open-Meteo, sin API key):\n- Lugar: {}, {}\n- Hora local: {}\n- Temperatura: {:.1} °C\n- Humedad: {:.0} %\n- Viento: {:.1} km/h\n- Código meteorológico WMO: {}\nUsa estos datos para responder; no digas que no tienes acceso a internet.",
+        name, country, current.time, current.temperature, current.humidity, current.wind_speed, current.weather_code
+    )
+}
+
+/// `buildWeatherToolContextWithContext` con red (los dos GET con http_get_limited).
+pub fn build_weather_tool_context(prompt: &str) -> String {
+    let place = extract_place_hint(prompt);
+    let geo_url = format!(
+        "https://geocoding-api.open-meteo.com/v1/search?count=1&language=es&name={}",
+        crate::agent::web_search::url_query_escape_for(place.trim())
+    );
+    let body = match crate::agent::web_search::http_get_limited(&geo_url, 256 * 1024) {
+        Ok(b) => b,
+        Err(e) => return format!("No se pudo geolocalizar «{place}»: {e}"),
+    };
+    let Some((name, country, lat, lon)) = parse_open_meteo_geo(&String::from_utf8_lossy(&body))
+    else {
+        return format!("No se encontró la localidad «{place}».");
+    };
+    let forecast_url = format!(
+        "https://api.open-meteo.com/v1/forecast?latitude={lat:.6}&longitude={lon:.6}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&timezone=auto"
+    );
+    let body = match crate::agent::web_search::http_get_limited(&forecast_url, 256 * 1024) {
+        Ok(b) => b,
+        Err(e) => return format!("No se pudo obtener el clima de {name}: {e}"),
+    };
+    match parse_open_meteo_forecast(&String::from_utf8_lossy(&body)) {
+        Some(current) => weather_text(&name, &country, &current),
+        None => "La respuesta meteorológica no es válida.".to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tools::TOOL_SHELL_CMD;
@@ -509,6 +660,60 @@ mod tests {
             open_exec: &|_, _| Ok(()),
         };
         assert_eq!(shell_working_dir(&inexistente), "");
+    }
+
+    #[test]
+    fn test_weather_query_y_place() {
+        // Espejo de looksLikeWeatherQuery/extractPlaceHint.
+        assert!(looks_like_weather_query("¿qué tiempo hace hoy?"));
+        assert!(looks_like_weather_query("temperatura en sevilla"));
+        assert!(looks_like_weather_query("¿hace frío?"));
+        assert!(!looks_like_weather_query("crea un html"));
+        assert_eq!(extract_place_hint("¿qué tiempo hace en Madrid?"), "madrid");
+        // La regex del Go captura desde el primer en|de|para: "de mañana en
+        // barcelona" → el noise quita "mañana" → "en barcelona" (paridad).
+        let place = extract_place_hint("el tiempo de mañana en Barcelona");
+        assert_eq!(place, "en barcelona");
+        assert_eq!(extract_place_hint("saludo sin lugar"), "Sevilla");
+    }
+
+    #[test]
+    fn test_parse_open_meteo_canned() {
+        // Espejo del parse con cuerpos canned (sin red).
+        let geo = r#"{"results":[{"name":"Sevilla","country":"España","latitude":37.39,"longitude":-5.98}]}"#;
+        let (name, country, lat, lon) = parse_open_meteo_geo(geo).unwrap();
+        assert_eq!(name, "Sevilla");
+        assert_eq!(country, "España");
+        assert!((lat - 37.39).abs() < 0.01);
+        assert!((lon + 5.98).abs() < 0.01);
+        // Sin resultados → None.
+        assert!(parse_open_meteo_geo(r#"{"results":[]}"#).is_none());
+        // JSON roto → None.
+        assert!(parse_open_meteo_geo("no es json").is_none());
+        // Forecast.
+        let forecast = r#"{"current":{"time":"2026-11-19T12:00","temperature_2m":21.5,"relative_humidity_2m":45,"weather_code":2,"wind_speed_10m":9.5}}"#;
+        let current = parse_open_meteo_forecast(forecast).unwrap();
+        assert!((current.temperature - 21.5).abs() < 0.01);
+        assert!((current.humidity - 45.0).abs() < 0.01);
+        assert_eq!(current.weather_code, 2);
+        assert!((current.wind_speed - 9.5).abs() < 0.01);
+        // El texto final con el formato del Go.
+        let text = weather_text("Sevilla", "España", &current);
+        assert!(
+            text.contains("Clima en vivo (Open-Meteo, sin API key)"),
+            "{text}"
+        );
+        assert!(text.contains("- Lugar: Sevilla, España"), "{text}");
+        assert!(text.contains("- Temperatura: 21.5 °C"), "{text}");
+        assert!(text.contains("- Humedad: 45 %"), "{text}");
+        assert!(text.contains("- Viento: 9.5 km/h"), "{text}");
+        assert!(text.contains("WMO: 2"), "{text}");
+        assert!(
+            text.contains("no digas que no tienes acceso a internet"),
+            "{text}"
+        );
+        // Forecast roto → None → el caller devuelve «no es válida».
+        assert!(parse_open_meteo_forecast("no es json").is_none());
     }
 
     #[test]

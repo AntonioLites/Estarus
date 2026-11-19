@@ -294,7 +294,7 @@ pub fn http_get_limited(raw_url: &str, limit: usize) -> Result<Vec<u8>, String> 
     Ok(buf)
 }
 
-fn url_query_escape(value: &str) -> String {
+pub fn url_query_escape_for(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for b in value.as_bytes() {
         match b {
@@ -459,7 +459,7 @@ pub fn duck_duck_go_html_results_from(html: &str) -> String {
 pub fn duck_duck_go_instant(query: &str) -> String {
     let endpoint = format!(
         "https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q={}",
-        url_query_escape(query)
+        url_query_escape_for(query)
     );
     match http_get_limited(&endpoint, 512 * 1024) {
         Ok(body) => duck_duck_go_instant_from(&String::from_utf8_lossy(&body)),
@@ -471,7 +471,7 @@ pub fn duck_duck_go_instant(query: &str) -> String {
 pub fn duck_duck_go_html_results(query: &str) -> String {
     let endpoint = format!(
         "https://html.duckduckgo.com/html/?q={}",
-        url_query_escape(query)
+        url_query_escape_for(query)
     );
     match http_get_limited(&endpoint, 700 * 1024) {
         Ok(body) => duck_duck_go_html_results_from(&String::from_utf8_lossy(&body)),
