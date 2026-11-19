@@ -11,6 +11,7 @@ pub mod cowork;
 pub mod hooks;
 pub mod instructions;
 pub mod knowledge;
+pub mod local_ai;
 pub mod model_config;
 pub mod permission_rules;
 pub mod plugins;
