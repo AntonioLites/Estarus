@@ -68,9 +68,8 @@ pub fn exec_run_code_tool(
     let ctx_static: &'static TurnContext = unsafe { std::mem::transmute(ctx) };
     let tools_static: &'static [String] = unsafe { std::mem::transmute(session_tools) };
     let fp_static: &'static str = unsafe { std::mem::transmute(fallback_path) };
-    let dispatch_cell: &'static std::cell::RefCell<
-        &mut dyn FnMut(&TurnContext, &str, &str, &[String], &str) -> AgentToolStep,
-    > = unsafe { std::mem::transmute(&std::cell::RefCell::new(dispatch)) };
+    let dispatch_cell: &'static std::cell::RefCell<&mut PtcDispatchFn> =
+        unsafe { std::mem::transmute(&std::cell::RefCell::new(dispatch)) };
 
     let counters = std::rc::Rc::new(std::cell::RefCell::new(PtcCounters {
         calls: 0,
