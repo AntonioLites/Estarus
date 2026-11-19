@@ -19,11 +19,11 @@ use super::turn_context::TurnContext;
 use estarus_rules::workspace::{expand_user_path, get_workspace_root_hint};
 
 /// El runner del sandbox de terminal (kind, command, dir → salida).
-pub type SandboxRunner = std::sync::Arc<dyn Fn(&str, &str, &str) -> String + Send>;
+pub type SandboxRunner = std::sync::Arc<dyn Fn(&str, &str, &str) -> String + Send + Sync>;
 /// `refuseDeleteCreatedThisTurnCtx` como seam.
-pub type RefuseCreatedSeam = std::sync::Arc<dyn Fn(&[String]) -> String + Send>;
+pub type RefuseCreatedSeam = std::sync::Arc<dyn Fn(&[String]) -> String + Send + Sync>;
 /// `sendToRecycleBin` como seam (ya existe como RecycleBinFn en fs_actions).
-pub type RecycleBinSeam = std::sync::Arc<dyn Fn(&str) -> Result<(), String> + Send>;
+pub type RecycleBinSeam = std::sync::Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
 
 /// El timeout del shell (25 s, `runShellToolContext`).
 pub const SHELL_TIMEOUT_MS: u64 = 25_000;

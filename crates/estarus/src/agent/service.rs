@@ -15,6 +15,9 @@ use estarus_rules::natives::{
     NATIVE_TOOL_WEB_FETCH, NATIVE_TOOL_WEB_SEARCH, NATIVE_TOOL_WRITE_FILE,
 };
 use estarus_rules::types::AgentToolStep;
+use estarus_rules::types_chat::CoworkMessage;
+
+use super::core_turn::{run_core_turn, CoreTurnResult, CoreTurnServices};
 
 use super::exec_tools::{run_shell_tool, ShellRunParams};
 use super::harness::fail_truncated_tool_call;
@@ -38,7 +41,7 @@ pub struct DispatchParams {
     /// La papelera real (`sendToRecycleBin`); None = rechazo sin papelera.
     pub recycle_bin: Option<super::exec_tools::RecycleBinSeam>,
     /// La ventana de contexto del modelo (para el budget de inspección).
-    pub ctx_window: i64,
+    pub ctx_window: i32,
     /// La cancelación del turno.
     pub cancelled: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
@@ -228,7 +231,7 @@ pub fn exec_native_tool_core(
                 let budget = if spec.is_inspect_task() && spec.inspect_read_token_budget > 0 {
                     spec.inspect_read_token_budget
                 } else {
-                    inspection_read_token_budget(params.ctx_window as i32, 0)
+                    inspection_read_token_budget(params.ctx_window, 0)
                 };
                 AgentToolStep {
                     name: name.to_string(),
@@ -407,6 +410,162 @@ pub fn exec_native_tool_core(
             tool_fail(&name, &format!("herramienta no disponible: {name}"))
         }
     }
+}
+
+/// `runAgentTurn`: el punto de entrada del agente. Monta los
+/// `CoreTurnServices` con los Arc'd seams (el proveedor SSE, el despacho del
+/// lote, el despacho de UNA herramienta) y llama al lazo de F5.
+/// Los hooks (PreToolUse/PostToolUse) y el run_code executor van con F8-III.
+#[allow(clippy::too_many_arguments)]
+pub fn run_agent_turn(
+    server_url: &str,
+    auth: &str,
+    provider_key: &str,
+    reasoning_enabled: bool,
+    round_timeout_ms: u64,
+    ctx_window: i32,
+    active_model: &str,
+    workspace_root: &str,
+    sandbox_active: bool,
+    session_id: &str,
+    turn_id: &str,
+    prompt: &str,
+    history: &[CoworkMessage],
+    tools: &[String],
+    permission: &str,
+    turn_goal: estarus_rules::types::AgentTurnOptions,
+) -> CoreTurnResult {
+    if active_model.trim().is_empty() {
+        return CoreTurnResult {
+            err: Some("selecciona un modelo o sincroniza la cuenta Spark".to_string()),
+            ..Default::default()
+        };
+    }
+
+    // El contexto del turno.
+    let ctx = TurnContext::with_identity(session_id, turn_id)
+        .with_agent_model(active_model)
+        .with_turn_root(workspace_root);
+
+    // El proveedor (F6b): owns su transport, es 'static.
+    let mut provider = crate::agent::provider::CompletionsProvider {
+        transport: Box::new(crate::agent::provider::UreqTransport),
+        server_url: server_url.trim_end_matches('/').to_string(),
+        auth: auth.to_string(),
+        provider: provider_key.to_string(),
+        reasoning_enabled,
+        round_timeout_ms,
+    };
+
+    // Los DispatchParams para los closures (Arc'd, 'static).
+    let params = std::sync::Arc::new(DispatchParams {
+        global_root: workspace_root.to_string(),
+        sandbox_active,
+        sandbox_runner: None,
+        recycle_bin: None,
+        ctx_window,
+        cancelled: ctx.cancelled.clone(),
+    });
+
+    // El despacho del lote (executeToolCallBatch): cada llamada pasa por el
+    // pipeline completo de gates + despacho. Arc'd params → 'static closure.
+    let params_batch = params.clone();
+    let mut execute_batch = move |ctx: &TurnContext,
+                                  calls: &[estarus_rules::types_chat::ChatToolCall],
+                                  _session_tools: &[String],
+                                  fallback_path: &str,
+                                  _skip_exec: bool,
+                                  _permission: &str|
+          -> Vec<AgentToolStep> {
+        calls
+            .iter()
+            .map(|call| {
+                execute_native_tool_with_fallback(
+                    ctx,
+                    &params_batch,
+                    &call.function.name,
+                    &call.function.arguments,
+                    fallback_path,
+                )
+            })
+            .collect()
+    };
+
+    // El despacho de UNA herramienta (para el bootstrap).
+    let params_single = params.clone();
+    let mut dispatch_tool = move |ctx: &TurnContext,
+                                  name: &str,
+                                  args_json: &str,
+                                  _session_tools: &[String]|
+          -> AgentToolStep {
+        execute_native_tool_with_fallback(ctx, &params_single, name, args_json, "")
+    };
+
+    // El presupuesto de búsquedas del turno.
+    let budget = super::search_budget::SearchTurnBudget::new();
+    let plan_gate = super::plan::PlanApprovalGate::new();
+
+    let computer_names: Vec<String> = super::computer_use::computer_tool_defs()
+        .iter()
+        .filter_map(|d| {
+            d.get("function")
+                .and_then(|f| f.get("name"))
+                .and_then(|n| n.as_str())
+                .map(String::from)
+        })
+        .collect();
+
+    // El kit de herramientas de sesión (tools_kit del Go).
+    let step_tools =
+        super::tools_kit::openai_tools_for_session(&super::tools_kit::ToolKitOptions {
+            session_tools: tools,
+            git_defs: super::tools_kit::git_tool_defs(),
+            ..Default::default()
+        });
+
+    let mut services = CoreTurnServices {
+        provider: &mut provider,
+        execute_batch: &mut execute_batch,
+        dispatch_tool: &mut dispatch_tool,
+        dispatch_salvage: None,
+        cowork: &crate::stores::cowork::CoworkStore::new(),
+        policy: &crate::agent::policy::AgentPolicyStore::new(),
+        plan_gate: &plan_gate,
+        undo: None,
+        workspace_root_for_session: &|_sid| workspace_root.to_string(),
+        step_tools,
+        computer_names: &computer_names,
+        model_vision: true,
+        ctx_window,
+        round_limit: estarus_rules::types::MAX_AGENT_ROUNDS,
+        trust: false,
+        run_code_offered: false,
+        computer_use_on: false,
+        skills_block: String::new(),
+        instructions_block: String::new(),
+        remote_turn: None,
+        bridge_hosts: Vec::new(),
+        github_account: None,
+        data_dir: String::new(),
+        finalize_todos: None,
+        reset_plan: None,
+        write_transcript: None,
+        emit_final: None,
+        notify_changes: None,
+        force_rewrite: None,
+    };
+
+    let _ = budget;
+    run_core_turn(
+        &mut services,
+        active_model,
+        prompt,
+        history,
+        tools,
+        permission,
+        &[],
+        turn_goal,
+    )
 }
 
 #[cfg(test)]
