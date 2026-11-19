@@ -294,6 +294,22 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
     cancelación del turno). Transporte `HttpTransport` inyectable +
     `UreqTransport` real (dep `ureq`). 7 tests con mock canned (el `httptest`
     del Go). **344 tests en estarus.**
+  - **F6c:** web_search con red ← `agent_web_search.go` (`httpGetLimited` con
+    cabeceras/timeout/limit, `duckDuckGoInstant` y `duckDuckGoHTMLResults` con
+    los parsers separados del fetch para tests canned, `unwrap` del redirect
+    uddg, `buildWebSearchContext`). 3 tests canned.
+  - **F6d:** motor de ronda en vivo ← `ai_round_engine.go` +
+    `ai_stream_emit.go` + `liveWritePreview`: deltas razonados de Acciones y
+    chat con split y replace, heartbeat de 2 s con hilo, stats tok/s, fusible
+    anti-repetición (`safety_repetition`), corte del CoT a 4.200 runes,
+    preview `ai:tool-progress` con diff y reubicación R35, tool_calls
+    materializadas por índice con IDs sintéticos. 7 tests. **354 tests en
+    estarus.**
+  - **F6e (pendiente):** los wires `/v1/responses` (OpenAI) y `/v1/messages`
+    (Anthropic) con sus estados SSE (`OpenaiSSEState` del wire_openai.go y el
+    del anthropic), y conectar el motor de ronda (F6d) al `CompletionsProvider`
+    (F6b) para que las rondas pinten en vivo. El routing por wire activo
+    (`activeWire`) y la resolución de URL/modelo/clave van con F8.
 - **Guion F5 restante (tras 5f):**
   *Portado ya (además del lote de la mañana):* `parallel` (tabla de
   concurrencia + lote con hilos prestados), `approval` (gate por sesión R37,
