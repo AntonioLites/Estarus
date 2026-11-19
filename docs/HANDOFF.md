@@ -333,11 +333,17 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
     negado). El mapa de dependencias: `RecycleBinSeam`/`SandboxRunner`/
     `RefuseCreatedSeam` en `exec_tools.rs`. 9 tests espejo de
     TestShellCommandBlocked/TestShellRunsInWorkspace. **374 tests en estarus.**
-  - **F7b (pendiente):** computer use (SendInput con windows-sys, UIA, capturas)
-    y el sandbox real (`sandbox_windows.go`: token restringido + integridad
-    Baja, `runSandboxedShellTool`) — el seam ya quedó preparado en F7a.
-  - **F7c (pendiente):** la herramienta del clima (Open-Meteo, en
-    agent_exec_tools.go) y `TestShellRunsInWorkspace` con el sandbox real.
+  - **F7b:** computer use declarativo ← `computer_use.go`
+    (`computerToolDefs` con la superficie completa de 15 herramientas incl.
+    las UIA semánticas, `isComputerWriteTool`, `normalizePointerPosition`,
+    `captureScaleNote` del MULTI-MONITOR, downscale del destino de captura,
+    mapas VK y `parseKeyPress` con compases y teclas extendidas). Las llamadas
+    Win32 (`SendInput`/GDI/UIA) van detrás del trait `ComputerUseExec` que
+    conecta F8. 8 tests. **380 tests en estarus.**
+  - **F7c (pendiente):** las llamadas Win32 reales (SendInput, GDI, UIA) —
+    el único bloque de F7 que queda —, el sandbox real (`sandbox_windows.go`:
+    token restringido + integridad Baja, `runSandboxedShellTool`) y la
+    herramienta del clima (Open-Meteo).
 - **Guion F5 restante (tras 5f):**
   *Portado ya (además del lote de la mañana):* `parallel` (tabla de
   concurrencia + lote con hilos prestados), `approval` (gate por sesión R37,
