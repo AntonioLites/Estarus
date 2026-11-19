@@ -345,16 +345,27 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
     `parse_open_meteo_geo/forecast` canned, `weather_text` verbatim,
     `build_weather_tool_context` con los dos GET sobre http_get_limited).
     2 tests. **382 tests en estarus.**
-  - **F7c-2 (pendiente, el único bloque que queda de F7):** las llamadas
-    Win32 reales con `windows-sys` — `SendInput` (sendMouseInput/sendKeyInput
-    con las structs mouseINPUT/keyboardINPUT del Go), GDI para capturas
-    (captureVirtualScreen/grabDCIntoRGBA/dibIntoRGBA con PNG encoding — el
-    Go usa image/png; Rust necesita `png` o `image` crate), enumeración de
-    monitores (EnumDisplayMonitors) y ventanas (EnumWindows con títulos y
-    pid), y el sandbox real (`sandbox_windows.go`: CreateRestrictedToken +
-    SetTokenInformation Integridad Baja, `runSandboxedShellTool`) que entra
-    en el seam `SandboxRunner` ya preparado en F7a. Después de esto, F7 queda
-    cerrado y solo queda F8.
+  - **F7c-2:** bloque Win32 ← `computer_use.go` secciones Win32: `SendInput`
+    con las structs MOUSEINPUT/KEYBDINPUT de `windows-sys 0.52`,
+    `move_pointer_to`/`click_button`/`scroll_wheel`/`type_unicode_text`/
+    `press_key_spec` (con el rango 0..65535 de normalizePointerPosition
+    corregido — el Go usa math.Round), GDI capturas (`captureVirtualScreen`/
+    `capture_window` con PrintWindow + PW_RENDERFULLCONTENT y fallback de
+    recorte), `dib_into_rgba` top-down BGRA→RGBA, `is_mostly_black`,
+    `downscale_image_max_width` box-filter, `png_data_url` con crate `png`,
+    `EnumDisplayMonitors`/`GetMonitorInfoW` y `EnumWindows` con estado por
+    lparam (sin estado global), `resolve_window_handle`, `GetCursorPos`, y
+    paridad exacta de `parseKeyPress` con mods obligatorios (los VK extras
+    del init() del Go: comma/period/slash/semicolon/quote/backslash/minus/
+    equals/backquote/pgup/pgdn/numlock + option/super/cmd/meta en
+    modificadores). Deps: `windows-sys 0.52` + `png 0.17`. **382 tests en
+    estarus.**
+  - **F7c-3 (pendiente):** el sandbox real (`sandbox_windows.go`:
+    CreateRestrictedToken + SetTokenInformation Integridad Baja,
+    `runSandboxedShellTool`) que entra en el seam `SandboxRunner` ya
+    preparado en F7a. Después de esto, **F7 queda cerrado** y solo queda
+    F8. La UIA (`computer_use_uia.go`, 759 lln. de COM) también va con F8
+    junto con `execComputerUseTool` (el despachador que une todo).
 - **Guion F5 restante (tras 5f):**
   *Portado ya (además del lote de la mañana):* `parallel` (tabla de
   concurrencia + lote con hilos prestados), `approval` (gate por sesión R37,
