@@ -44,6 +44,10 @@ pub struct DispatchParams {
     pub ctx_window: i32,
     /// La cancelación del turno.
     pub cancelled: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// El store de hooks (nota 12 §HOOKS); None = sin hooks.
+    pub hooks: Option<std::sync::Arc<crate::stores::hooks::HooksStore>>,
+    /// El presupuesto de búsquedas del turno.
+    pub budget: Option<std::sync::Arc<super::search_budget::SearchTurnBudget>>,
 }
 
 /// `shellCommandBlocked` re-exportado (tests del Go lo usan directo).
@@ -89,7 +93,78 @@ pub fn execute_native_tool_with_fallback(
     args_json: &str,
     fallback_path: &str,
 ) -> AgentToolStep {
+    let normal = normalize_native_tool_name(name);
+    let args = parse_tool_args_map(args_json);
+
+    // PreToolUse hook (nota 12 §HOOKS): puede denegar o pedir ask.
+    if let Some(hooks) = &params.hooks {
+        let pre = hooks.run_hook_event(
+            "PreToolUse",
+            &crate::stores::hooks::hook_tool_aliases(&normal),
+            &serde_json::json!({
+                "tool_name": normal,
+                "tool_input": args,
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        );
+        if pre.permission == "deny" || pre.blocked {
+            return tool_fail(&normal, &format!("denegado por hook («{}»).", normal));
+        }
+    }
+
     let mut step = exec_native_tool_core(ctx, params, name, args_json, fallback_path);
+
+    // Read failure breaker: dos fallos con la misma ruta → directiva.
+    if matches!(
+        normal.as_str(),
+        NATIVE_TOOL_READ_FILE
+            | NATIVE_TOOL_LIST_DIR
+            | NATIVE_TOOL_GREP
+            | NATIVE_TOOL_FIND
+            | NATIVE_TOOL_WEB_SEARCH
+            | NATIVE_TOOL_WEB_FETCH
+    ) && step.content.starts_with("Error:")
+    {
+        if let Some(budget) = &params.budget {
+            let refuse = budget.block_repeated_read_failure(&normal, &args);
+            if !refuse.is_empty() {
+                return AgentToolStep {
+                    name: step.name,
+                    title: step.title,
+                    content: refuse,
+                    ..Default::default()
+                };
+            }
+            budget.note_read_failure(&normal, &args);
+        }
+    }
+
+    // PostToolUse / PostToolUseFailure hook.
+    if let Some(hooks) = &params.hooks {
+        let event = if crate::agent::turn_state::is_hook_failure_step(&step) {
+            "PostToolUseFailure"
+        } else {
+            "PostToolUse"
+        };
+        let post = hooks.run_hook_event(
+            event,
+            &crate::stores::hooks::hook_tool_aliases(&normal),
+            &serde_json::json!({
+                "tool_name": normal,
+                "tool_input": args,
+                "tool_result": step.content,
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        );
+        if !post.additional_context.is_empty() {
+            step.content = format!("{}\n\n{}", step.content.trim(), post.additional_context);
+        }
+    }
+
     // Contrato de salida: el modelo nunca ve un resultado vacío ni desbordado.
     if step.content.trim().is_empty() {
         step.content = "(sin salida)".to_string();
@@ -465,6 +540,10 @@ pub fn run_agent_turn(
         recycle_bin: None,
         ctx_window,
         cancelled: ctx.cancelled.clone(),
+        hooks: None,
+        budget: Some(std::sync::Arc::new(
+            super::search_budget::SearchTurnBudget::new(),
+        )),
     });
 
     // El despacho del lote (executeToolCallBatch): cada llamada pasa por el
@@ -585,6 +664,8 @@ mod tests {
             recycle_bin: None,
             ctx_window: 131072,
             cancelled: None,
+            hooks: None,
+            budget: None,
         }
     }
 
