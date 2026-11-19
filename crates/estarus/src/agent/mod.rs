@@ -13,6 +13,7 @@ pub mod compact_semantic;
 pub mod core_turn;
 pub mod edit_anchor;
 pub mod edit_fuzzy;
+pub mod exec_tools;
 pub mod finalize;
 pub mod fs_actions;
 pub mod git;
