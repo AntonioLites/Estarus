@@ -208,7 +208,7 @@ impl LiveWritePreview {
         self.last_emit = Some(Instant::now());
         let shown_root = ctx
             .turn_root()
-            .unwrap_or_else(|| estarus_rules::workspace::get_workspace_root_hint());
+            .unwrap_or_else(estarus_rules::workspace::get_workspace_root_hint);
         let mut shown_path = super::policy::relocate_path_to_root(&shown_root, path);
         if shown_path.is_empty() {
             shown_path = path.to_string();
