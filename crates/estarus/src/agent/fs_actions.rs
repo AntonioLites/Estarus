@@ -17,11 +17,11 @@ pub struct FsAction {
 
 /// El envío a la Papelera (el `SHFileOperationW` de recycle_bin_windows.go
 /// llega con el subsistema nativo de Windows, F7; los tests lo sustituyen).
-pub type RecycleBinFn<'a> = &'a dyn Fn(&str) -> Result<(), String>;
+pub type RecycleBinFn = dyn Fn(&str) -> Result<(), String> + Send;
 
 /// El respaldo de pruebas cuando aún no hay papelera nativa: el Go de test
 /// llama a la real (que en CI sin shell falla con el mensaje de error).
-pub fn execute_delete_path_with(action: &FsAction, recycle_bin: RecycleBinFn<'_>) -> AgentToolStep {
+pub fn execute_delete_path_with(action: &FsAction, recycle_bin: &RecycleBinFn) -> AgentToolStep {
     let info = std::fs::metadata(&action.path);
     let Err(e) = info else {
         let is_dir = info.unwrap().is_dir();
@@ -197,8 +197,9 @@ mod tests {
         };
         // La papelera de prueba mueve el fichero fuera (como la SHFileOperation).
         let moved = format!("{path}.papelera");
-        let bin = |p: &str| -> Result<(), String> {
-            std::fs::rename(p, &moved).map_err(|e| e.to_string())
+        let moved_ref = moved.clone();
+        let bin = move |p: &str| -> Result<(), String> {
+            std::fs::rename(p, &moved_ref).map_err(|e| e.to_string())
         };
         let step = execute_delete_path_with(&action, &bin);
         assert_eq!(step.title, "Papelera");

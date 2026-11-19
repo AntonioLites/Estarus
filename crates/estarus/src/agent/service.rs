@@ -28,15 +28,15 @@ use super::tools::{TOOL_SHELL_CMD, TOOL_SHELL_POWERSHELL};
 use super::TurnContext;
 
 /// Los parámetros de shell para el despacho (los seams del Go explícitos).
-pub struct DispatchParams<'a> {
+pub struct DispatchParams {
     /// La raíz global del workspace (`GetAgentWorkspaceRoot`).
     pub global_root: String,
     /// ¿El sandbox de terminal está activo? (sin runner = negado).
     pub sandbox_active: bool,
     /// El runner del sandbox (`runSandboxedShellTool`); None = fail-closed.
-    pub sandbox_runner: Option<super::exec_tools::SandboxRunner<'a>>,
+    pub sandbox_runner: Option<super::exec_tools::SandboxRunner>,
     /// La papelera real (`sendToRecycleBin`); None = rechazo sin papelera.
-    pub recycle_bin: Option<super::exec_tools::RecycleBinSeam<'a>>,
+    pub recycle_bin: Option<super::exec_tools::RecycleBinSeam>,
     /// La ventana de contexto del modelo (para el budget de inspección).
     pub ctx_window: i64,
     /// La cancelación del turno.
@@ -81,7 +81,7 @@ fn open_path_exec_default(is_dir: bool, target: &str) -> Result<(), String> {
 /// igual. Aquí el despacho pelado con el contrato de salida.
 pub fn execute_native_tool_with_fallback(
     ctx: &TurnContext,
-    params: &DispatchParams<'_>,
+    params: &DispatchParams,
     name: &str,
     args_json: &str,
     fallback_path: &str,
@@ -98,7 +98,7 @@ pub fn execute_native_tool_with_fallback(
 /// Conecta los módulos ya portados de F5/F7.
 pub fn exec_native_tool_core(
     ctx: &TurnContext,
-    params: &DispatchParams<'_>,
+    params: &DispatchParams,
     name: &str,
     args_json: &str,
     fallback_path: &str,
@@ -125,6 +125,12 @@ pub fn exec_native_tool_core(
             if path.is_empty() {
                 return tool_fail(&name, "Falta el argumento path.");
             }
+            let default_bin = |_p: &str| Err::<(), String>("papelera no disponible".to_string());
+            let bin: &crate::agent::fs_actions::RecycleBinFn = params
+                .recycle_bin
+                .as_ref()
+                .map(|arc| arc.as_ref())
+                .unwrap_or(&default_bin);
             crate::agent::fs_actions::execute_delete_path_with(
                 &crate::agent::fs_actions::FsAction {
                     path: path.clone(),
@@ -134,9 +140,7 @@ pub fn exec_native_tool_core(
                         .map(|b| b.to_string_lossy().to_string())
                         .unwrap_or_default(),
                 },
-                params
-                    .recycle_bin
-                    .unwrap_or(&|_p| Err("papelera no disponible".to_string())),
+                bin,
             )
         }
         NATIVE_TOOL_RENAME_PATH => {
@@ -359,12 +363,11 @@ pub fn exec_native_tool_core(
             let shell_params = ShellRunParams {
                 turn_root: ctx.turn_root.clone(),
                 global_root: String::new(),
-                sandbox_runner: params.sandbox_runner,
+                sandbox_runner: params.sandbox_runner.clone(),
                 sandbox_active: params.sandbox_active,
                 refuse_created: None,
-                recycle_bin: params.recycle_bin,
+                recycle_bin: params.recycle_bin.clone(),
                 cancelled: params.cancelled.clone(),
-                open_exec: &open_path_exec_default,
             };
             let out = run_shell_tool(&shell_params, ctx, &name, &command);
             AgentToolStep {
@@ -415,7 +418,7 @@ mod tests {
         TurnContext::with_identity("s-disp", "t-disp").with_turn_root(dir)
     }
 
-    fn params(dir: &str) -> DispatchParams<'static> {
+    fn params(dir: &str) -> DispatchParams {
         DispatchParams {
             global_root: dir.to_string(),
             sandbox_active: false,

@@ -12,7 +12,6 @@ use std::time::{Duration, Instant};
 use super::native_tools::apply_hide_window;
 use super::open_path::{
     extract_open_target_from_shell, is_fire_and_forget_shell_command, looks_like_openable_target,
-    open_path_in_os,
 };
 use super::partial_write::{expand_user_path_in_turn_root, relocate_in_turn_root};
 use super::tools::TOOL_SHELL_POWERSHELL;
@@ -20,11 +19,11 @@ use super::turn_context::TurnContext;
 use estarus_rules::workspace::{expand_user_path, get_workspace_root_hint};
 
 /// El runner del sandbox de terminal (kind, command, dir → salida).
-pub type SandboxRunner<'a> = &'a dyn Fn(&str, &str, &str) -> String;
+pub type SandboxRunner = std::sync::Arc<dyn Fn(&str, &str, &str) -> String + Send>;
 /// `refuseDeleteCreatedThisTurnCtx` como seam.
-pub type RefuseCreatedSeam<'a> = &'a dyn Fn(&[String]) -> String;
+pub type RefuseCreatedSeam = std::sync::Arc<dyn Fn(&[String]) -> String + Send>;
 /// `sendToRecycleBin` como seam (ya existe como RecycleBinFn en fs_actions).
-pub type RecycleBinSeam<'a> = &'a dyn Fn(&str) -> Result<(), String>;
+pub type RecycleBinSeam = std::sync::Arc<dyn Fn(&str) -> Result<(), String> + Send>;
 
 /// El timeout del shell (25 s, `runShellToolContext`).
 pub const SHELL_TIMEOUT_MS: u64 = 25_000;
@@ -32,6 +31,36 @@ pub const SHELL_TIMEOUT_MS: u64 = 25_000;
 pub const SHELL_MAX_COMMAND_LEN: usize = 2000;
 /// Tope de runes de la salida.
 pub const SHELL_MAX_OUTPUT_RUNES: usize = 4000;
+
+/// El ejecutor de open_path por defecto (abre con la app del sistema).
+pub fn open_path_exec_default(is_dir: bool, target: &str) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = if is_dir {
+            std::process::Command::new("explorer.exe")
+        } else {
+            std::process::Command::new("cmd.exe")
+        };
+        if is_dir {
+            cmd.arg(target);
+        } else {
+            cmd.args(["/C", "start", "", target]);
+        }
+        apply_hide_window(&mut cmd);
+        match cmd.spawn() {
+            Ok(_) => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = is_dir;
+        match std::process::Command::new("xdg-open").arg(target).spawn() {
+            Ok(_) => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+}
 
 /// `shellCommandBlocked`: los comandos que nunca corren.
 pub fn shell_command_blocked(command: &str) -> String {
@@ -60,28 +89,26 @@ pub fn strip_html(input: &str) -> String {
 }
 
 /// El contexto del shell, con los seams del App explícitos.
-pub struct ShellRunParams<'a> {
+pub struct ShellRunParams {
     /// La raíz del TURNO (R35: `turnRootFromCtx`); None = sin identidad.
     pub turn_root: Option<String>,
     /// `GetAgentWorkspaceRoot` (raíz global viva).
     pub global_root: String,
     /// El runner del sandbox de terminal (`runSandboxedShellTool`); si el
     /// sandbox está activo y esto es None, el comando se NIEGA.
-    pub sandbox_runner: Option<SandboxRunner<'a>>,
+    pub sandbox_runner: Option<SandboxRunner>,
     /// ¿El sandbox está activo para este turno (`sandboxActiveFor`)?
     pub sandbox_active: bool,
     /// `refuseDeleteCreatedThisTurnCtx` (el undo store de F5).
-    pub refuse_created: Option<RefuseCreatedSeam<'a>>,
+    pub refuse_created: Option<RefuseCreatedSeam>,
     /// La papelera real (`sendToRecycleBin`); None = rechazo sin papelera.
-    pub recycle_bin: Option<RecycleBinSeam<'a>>,
+    pub recycle_bin: Option<RecycleBinSeam>,
     /// La bandera de cancelación del turno.
     pub cancelled: Option<Arc<AtomicBool>>,
-    /// El ejecutor para open_path (el `execOpenPath` de Go).
-    pub open_exec: &'a dyn Fn(bool, &str) -> Result<(), String>,
 }
 
 /// `shellWorkingDir`: el directorio del shell del TURNO (R35).
-pub fn shell_working_dir(params: &ShellRunParams<'_>) -> String {
+pub fn shell_working_dir(params: &ShellRunParams) -> String {
     let mut dir = params
         .turn_root
         .clone()
@@ -101,7 +128,7 @@ pub fn shell_working_dir(params: &ShellRunParams<'_>) -> String {
 
 /// `interceptShellDeleteCtx`: los borrados permanentes del shell se reciclan
 /// en vez de ejecutarse (y lo creado este turno ni eso).
-fn intercept_shell_delete(params: &ShellRunParams<'_>, command: &str) -> Option<String> {
+fn intercept_shell_delete(params: &ShellRunParams, command: &str) -> Option<String> {
     if crate::infra::recycle_bin::looks_like_permanent_delete_command(command) {
         let targets = crate::infra::recycle_bin::extract_delete_targets_from_shell(
             command,
@@ -109,7 +136,7 @@ fn intercept_shell_delete(params: &ShellRunParams<'_>, command: &str) -> Option<
             &|s: String| crate::stores::permission_rules::relocate_path_to_turn_root(&s),
         );
         if !targets.is_empty() {
-            if let Some(refuse) = params.refuse_created {
+            if let Some(refuse) = params.refuse_created.as_ref() {
                 let msg = refuse(&targets);
                 if !msg.is_empty() {
                     return Some(format!("Error: {msg}"));
@@ -138,7 +165,7 @@ fn intercept_shell_delete(params: &ShellRunParams<'_>, command: &str) -> Option<
             b.push('\n');
             continue;
         }
-        let Some(bin) = params.recycle_bin else {
+        let Some(bin) = params.recycle_bin.as_ref() else {
             b.push_str("Error Papelera (");
             b.push_str(path);
             b.push_str("): papelera no disponible\n");
@@ -203,7 +230,7 @@ fn run_detached_shell(kind: &str, command: &str, dir: &str) -> String {
 /// `runShellToolContext`: la herramienta shell del lazo. Devuelve el texto del
 /// paso (sin el wrapper del AgentToolStep, como el Go).
 pub fn run_shell_tool(
-    params: &ShellRunParams<'_>,
+    params: &ShellRunParams,
     ctx: &TurnContext,
     kind: &str,
     command: &str,
@@ -227,7 +254,7 @@ pub fn run_shell_tool(
         && (is_fire_and_forget_shell_command(command) || looks_like_openable_target(command))
     {
         let target = relocate_in_turn_root(ctx, &expand_user_path_in_turn_root(ctx, &target));
-        return match open_path_in_os(&target, params.open_exec) {
+        return match open_path_exec_default(false, &target) {
             Ok(()) => format!("Abierto correctamente: {target}"),
             Err(e) => format!("Error abriendo {target}: {e}"),
         };
@@ -243,7 +270,7 @@ pub fn run_shell_tool(
     // Sandbox de terminal (paridad dsh): token restringido + integridad Baja.
     // «Acceso completo» lo salta; un sandbox sin runner NIEGA (fail-closed).
     if params.sandbox_active {
-        return match params.sandbox_runner {
+        return match params.sandbox_runner.as_ref() {
             Some(runner) => {
                 let dir = shell_working_dir(params);
                 runner(kind, command, &dir)
@@ -487,7 +514,7 @@ mod tests {
     use super::*;
     use crate::tests_support::{env_lock, temp_dir};
 
-    fn params<'a>(dir: &str, recycle_bin: Option<RecycleBinSeam<'a>>) -> ShellRunParams<'a> {
+    fn params(dir: &str, recycle_bin: Option<RecycleBinSeam>) -> ShellRunParams {
         ShellRunParams {
             turn_root: Some(dir.to_string()),
             global_root: dir.to_string(),
@@ -496,7 +523,6 @@ mod tests {
             refuse_created: None,
             recycle_bin,
             cancelled: None,
-            open_exec: &|_is_dir, _target| Ok(()),
         }
     }
 
@@ -593,12 +619,12 @@ mod tests {
         // Con runner, el comando corre por el runner.
         let corrio = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let corrio2 = corrio.clone();
-        let runner: &dyn Fn(&str, &str, &str) -> String =
-            &move |kind: &str, command: &str, run_dir: &str| {
+        p.sandbox_runner = Some(std::sync::Arc::new(
+            move |kind: &str, command: &str, run_dir: &str| {
                 corrio2.fetch_add(1, Ordering::SeqCst);
                 format!("sandbox {kind} {command} {run_dir}")
-            };
-        p.sandbox_runner = Some(runner);
+            },
+        ));
         let out = run_shell_tool(&p, &ctx, TOOL_SHELL_CMD, "echo via-sandbox");
         assert!(out.contains("via-sandbox"), "{out}");
         assert_eq!(corrio.load(Ordering::SeqCst), 1);
@@ -626,7 +652,8 @@ mod tests {
             enviados2.lock().unwrap().push(path.to_string());
             Ok(())
         };
-        let p = params(&dir, Some(&bin));
+        let bin_arc: RecycleBinSeam = std::sync::Arc::new(bin);
+        let p = params(&dir, Some(bin_arc));
         let out = intercept_shell_delete(&p, &format!("Remove-Item -Force \"{path}\""))
             .expect("debe interceptar");
         assert!(out.contains("Enviado a la Papelera"), "{out}");
@@ -657,7 +684,6 @@ mod tests {
             refuse_created: None,
             recycle_bin: None,
             cancelled: None,
-            open_exec: &|_, _| Ok(()),
         };
         assert_eq!(shell_working_dir(&inexistente), "");
     }
