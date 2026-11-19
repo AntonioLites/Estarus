@@ -9,8 +9,6 @@
 
 use serde_json::{json, Value};
 
-use super::turn_context::TurnContext;
-
 /// Las herramientas del control del ordenador (`nativeTool*` de Go; las tres
 /// semánticas UIA ya viven en `agent::mod`).
 pub const NATIVE_TOOL_SCREEN_SIZE: &str = "screen_size";
@@ -211,9 +209,9 @@ pub const SCREENSHOT_MAX_WIDTH: i32 = 2560;
 pub fn vk_modifier_by_key_name(name: &str) -> Option<u16> {
     match name.to_lowercase().as_str() {
         "ctrl" | "control" => Some(0x11),
-        "alt" => Some(0x12),
+        "alt" | "option" => Some(0x12),
         "shift" => Some(0x10),
-        "win" | "windows" => Some(0x5B), // VK_LWIN
+        "win" | "windows" | "super" | "cmd" | "meta" => Some(0x5B), // VK_LWIN
         _ => None,
     }
 }
@@ -231,6 +229,16 @@ pub fn vk_by_name(name: &str) -> Option<u16> {
         "end" => Some(0x23),
         "pageup" => Some(0x21),
         "pagedown" => Some(0x22),
+        "comma" => Some(0xBC),
+        "period" => Some(0xBE),
+        "slash" => Some(0xBF),
+        "semicolon" => Some(0xBA),
+        "quote" => Some(0xDE),
+        "backslash" => Some(0xDC),
+        "minus" => Some(0xBD),
+        "equals" => Some(0xBB),
+        "backquote" => Some(0xC0),
+        "numlock" => Some(0x90),
         "left" | "leftarrow" | "arrowleft" => Some(0x25),
         "up" | "uparrow" | "arrowup" => Some(0x26),
         "right" | "rightarrow" | "arrowright" => Some(0x27),
@@ -263,71 +271,55 @@ pub fn vk_by_name(name: &str) -> Option<u16> {
 pub fn key_requires_extended(name: &str) -> bool {
     matches!(
         name.to_lowercase().as_str(),
-        "left"
-            | "leftarrow"
-            | "arrowleft"
+        "up" | "down"
+            | "left"
             | "right"
-            | "rightarrow"
-            | "arrowright"
-            | "up"
-            | "uparrow"
-            | "arrowup"
-            | "down"
-            | "downarrow"
-            | "arrowdown"
             | "home"
             | "end"
             | "pageup"
             | "pagedown"
+            | "pgup"
+            | "pgdn"
             | "insert"
             | "delete"
             | "del"
+            | "enter"
+            | "numlock"
+            | "printscreen"
     )
 }
 
 /// `parseKeyPress`: separa los modificadores del compase (ctrl+shift+esc) y
 /// resuelve la tecla principal. Devuelve (mods, main, mainVK).
 pub fn parse_key_press(spec: &str) -> Result<(Vec<u16>, String, u16), String> {
-    let spec = spec.trim().to_string();
+    let spec = spec.trim().to_lowercase();
     if spec.is_empty() {
         return Err("tecla vacía".to_string());
     }
+    let names: Vec<&str> = spec
+        .split('+')
+        .map(|p| p.trim())
+        .filter(|p| !p.is_empty())
+        .collect();
+    if names.is_empty() {
+        return Err("tecla vacía".to_string());
+    }
     let mut mods: Vec<u16> = Vec::new();
-    let mut main = String::new();
-    let mut main_vk = 0u16;
-    for part in spec.split('+') {
-        let part = part.trim();
-        if part.is_empty() {
-            return Err(format!("composición inválida: {spec}"));
-        }
-        if let Some(vk) = vk_modifier_by_key_name(part) {
-            mods.push(vk);
-            continue;
-        }
-        match vk_by_name(part) {
-            Some(vk) => {
-                main = part.to_string();
-                main_vk = vk;
+    for n in &names[..names.len() - 1] {
+        match vk_modifier_by_key_name(n) {
+            Some(vk) => mods.push(vk),
+            None => {
+                return Err(format!(
+                    "modificador desconocido: {n} (usa ctrl, alt, shift o win)"
+                ))
             }
-            None => return Err(format!("tecla desconocida: {part}")),
         }
     }
-    if main.is_empty() || main_vk == 0 {
-        return Err(format!("sin tecla principal: {spec}"));
-    }
-    Ok((mods, main, main_vk))
-}
-
-/// El seam de ejecución Win32 que conecta F8 (SendInput/GDI/UIA). El lazo
-/// despacha por nombre con este trait; cada herramienta devuelve su step.
-pub trait ComputerUseExec {
-    /// Ejecuta una herramienta de control por nombre con sus args JSON.
-    fn exec(
-        &mut self,
-        ctx: &TurnContext,
-        name: &str,
-        args_json: &str,
-    ) -> estarus_rules::types::AgentToolStep;
+    let main = names[names.len() - 1].to_string();
+    let Some(vk) = vk_by_name(&main) else {
+        return Err(format!("tecla desconocida: {main}"));
+    };
+    Ok((mods, main, vk))
 }
 
 #[cfg(test)]
@@ -466,7 +458,7 @@ mod tests {
         assert!(parse_key_press("teclainventada").is_err());
         // Teclas extendidas.
         assert!(key_requires_extended("home"));
-        assert!(key_requires_extended("arrowleft"));
-        assert!(!key_requires_extended("enter"));
+        assert!(key_requires_extended("left"));
+        assert!(key_requires_extended("enter"), "el Go lo incluye");
     }
 }

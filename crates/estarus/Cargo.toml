@@ -15,6 +15,14 @@ ed25519-dalek = { version = "2", features = ["rand_core"] }
 hex = "0.4"
 regex = "1"
 ureq = { version = "2", default-features = false, features = ["json", "gzip", "tls"] }
+windows-sys = { version = "0.52", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Storage_Xps",
+] }
+png = "0.17"
 zip = "2"
 sha2 = "0.10"
 
