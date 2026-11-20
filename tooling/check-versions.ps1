@@ -26,3 +26,4 @@ if ($vals.Count -ne 1) {
   exit 1
 }
 Write-Host ("check-versions OK: todos en {0}" -f $vals[0])
+exit 0
