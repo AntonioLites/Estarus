@@ -48,6 +48,7 @@ pub mod tools;
 pub mod tools_kit;
 pub mod turn_context;
 pub mod turn_state;
+pub mod uia;
 pub mod undo;
 pub mod web_search;
 pub mod win32;

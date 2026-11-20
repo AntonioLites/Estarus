@@ -687,11 +687,21 @@ pub fn exec_computer_use_tool(
                 ..Default::default()
             }
         }
-        NATIVE_TOOL_GET_APP_STATE
-        | crate::agent::NATIVE_TOOL_PRESS_ELEMENT
-        | crate::agent::NATIVE_TOOL_SET_ELEMENT_VALUE
-        | crate::agent::NATIVE_TOOL_SCROLL_ELEMENT => {
-            crate::agent::native_tools::tool_fail(&name_norm, "UIA no disponible todavía (F8-II).")
+        NATIVE_TOOL_GET_APP_STATE => {
+            let args = args.clone();
+            computer_step_with_deadline(&name_norm, move || crate::agent::uia::get_app_state(&args))
+        }
+        crate::agent::NATIVE_TOOL_PRESS_ELEMENT => {
+            let args = args.clone();
+            crate::agent::uia::press_element(&args)
+        }
+        crate::agent::NATIVE_TOOL_SET_ELEMENT_VALUE => {
+            let args = args.clone();
+            crate::agent::uia::set_element_value(&args)
+        }
+        crate::agent::NATIVE_TOOL_SCROLL_ELEMENT => {
+            let args = args.clone();
+            crate::agent::uia::scroll_element(&args)
         }
         _ => crate::agent::native_tools::tool_fail(
             &name_norm,
