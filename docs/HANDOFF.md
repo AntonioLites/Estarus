@@ -1,7 +1,7 @@
 # HANDOFF — Estarus (línea Rust)
 
 Fecha: 20/11/2026 · Versión: **0.2.0** (paridad con la 0.1.173 de la línea Go) · Gates en verde.
-Última sesión: 20/11/2026 — F5 terminado, F7 terminado, F8 cerrado (IV + bindings), **F9 y F10 cerrados** (ventana/bandeja/cristal sin Wails; CI + firmador del canal); queda F11-F12.
+Última sesión: 20/11/2026 — F5-F10 cerrados y **F11 cerrado** (build e2e + validación visual del riel/pestañas/interruptores a 900px + el bug crítico del bridge encontrado y arreglado); queda F12.
 Estado numérico: **776 tests lib workspace** (457 estarus + 314 rules + 5 runtime) + vitest 396/396,
 `cargo fmt --check` / `clippy --all-targets -D warnings` / `tsc` / `vitest` en verde.
 Deps añadidas: `windows-sys 0.52` (Win32), `png 0.17` (capturas), `boa_engine 0.20` (run_code), `ureq 2` (HTTP), `@tauri-apps/api@^2` (bridge.ts).
@@ -53,7 +53,7 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 | F8 | Service App + bindings (`#[tauri::command]`, `bridge.ts` con `invoke`) | 🔶 F8-I despacho ✅, F8-II run_agent_turn ✅, F8-III hooks/breaker ✅, F8-IVa CU ✅, F8-IVb Tauri/bridge ✅, F8-IVc run_code ✅, F8-IVd (3 parciales) ✅, F8-III bindings (3 parciales: bridge UI + workspace/hooks + conexiones) ✅ (20/11); quedan las vistas de motor local (ModelHubPanel), Centralita plane y cowork CRUD |
 | F9 | Ventana/bandeja/cristal multiplataforma (Win/macOS/Linux) | ✅ (20/11) — cerrar-a-bandeja, instancia única, tray con icono/clic, Acrylic con soporte de build, frontend sin Wails |
 | F10 | CI + publicación (manifest firmado, seis sitios) | 🔶 CI (5 puertas) ✅, sign-manifest Rust ✅, check-versions ✅ (20/11); queda el pipeline de publicación con el build de producto (F12) |
-| F11 | Validación e2e (build, riel/pestañas 900px, interruptores) | ⬜ |
+| F11 | Validación e2e (build, riel/pestañas 900px, interruptores) | ✅ (20/11) — release con dist embebido arranca, riel/pestañas/interruptores renderizan (900px compacto OK) y el bridge responde; el e2e encontró y arregló el `_` inicial de camelToSnake |
 | F12 | Cierre: tag `v0.2.0`, historial, nota en el HANDOFF Go | ⬜ |
 
 ## Historia de la fase
@@ -533,15 +533,15 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 
 1. Lleer esti HANDOFF (la historia de fase va arriba→abajo; el guion de la fase en curso
    está en «Guion F5 restante» / «F6 (19/11) — EN CURSO») y `docs/INDICE.md`.
-2. **Siguiente paso concreto: F11 (validación e2e)** — F10 cerró CI
-   (`.github/workflows/ci.yml` con las 5 puertas: cargo fmt/clippy/test en
-   windows-latest y tsc/vitest en ubuntu) y el firmador del canal
-   (`tooling/sign-manifest`, bin del workspace con `-generate`/`-sign` sobre
-   `estarus::signed_manifest_payload`; roundtrip con `verify_strict` en 3
-   tests). F9 dejó la ventana sin Wails. La validación e2e toca: `cargo
-   tauri build` (o `cargo build -p estarus-tauri` + dist del frontend),
-   arrancar la app y recorrer riel/pestañas a 900px e interruptores. Falta el
-   pipeline de publicación con el build de producto (F12).
+2. **Siguiente paso concreto: F12 (cierre)** — tag `v0.2.0`, revisión del
+   historial y nota en el HANDOFF de la línea Go. El pipeline de publicación
+   del canal (instalador NSIS + manifest firmado con `tooling/sign-manifest`
+   + subida) queda para cuando se decida el repositorio de releases.
+   **Nota e2e (F11):** el release necesita `--features custom-protocol` para
+   embeber `frontend/dist` (sin ella el webview carga el devUrl). Para validar
+   visualmente sin devtools: `ESTARUS_PROBE` ya no existe; el truco que
+   funcionó fue `eval()` en la webview escribiendo en el DOM + `PrintWindow`
+   (las capturas de escritorio no ven las ventanas DComp/WebView2).
 6. **Convención de commits:** `F<N> (parcial <x>): <qué> ← <ficheros Go> (<detalles>; <N> tests)`.
 
 ## Dónde está el código (mapa rápido del agente)
