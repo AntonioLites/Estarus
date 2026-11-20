@@ -6,6 +6,18 @@ Estado numérico: **776 tests lib workspace** (457 estarus + 314 rules + 5 runti
 `cargo fmt --check` / `clippy --all-targets -D warnings` / `tsc` / `vitest` en verde.
 Deps añadidas: `windows-sys 0.52` (Win32), `png 0.17` (capturas), `boa_engine 0.20` (run_code), `ureq 2` (HTTP), `@tauri-apps/api@^2` (bridge.ts).
 
+## Cierre 0.2.0 (F12, 20/11/2026)
+
+El puerto F0-F11 está cerrado: service completo (agente con lazo, frenos,
+compact, plan, tools, parallel, salvage, computer use con Win32/UIA, sandbox
+real, puente SSH/GitHub, kit de herramientas y run_code con boa), los 92
+comandos del puente Tauri, la ventana/bandeja/cristal sin Wails, CI con las
+cinco puertas y el firmador del canal. El e2e de F11 arrancó la app release y
+sacó el último bug (`camelToSnake` con `_` inicial). Lo que queda abierto no
+bloquea el tag: pipeline de publicación del canal (instalador + manifest
+firmado), vistas de motor local (ModelHubPanel), Centralita plane, monitor y
+CRUD cowork, cada una con su fase cuando toque.
+
 ## Qué es esto
 
 Port 1:1 de Estarus (Wails v3 + Go) a **Rust (Tauri 2)**, en su propia carpeta. La línea
