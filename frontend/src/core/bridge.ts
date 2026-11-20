@@ -17,7 +17,7 @@ function camelToSnake(s: string): string {
  *
  * Uso: `appBridge<IMyBridge>().MyMethod(args)` → `invoke('my_method', {args})`
  */
-export function appBridge<T = Record<string, unknown>>(): T {
+export function appBridge<T extends object = Record<string, unknown>>(): T {
   return new Proxy({} as T, {
     get(_target, prop: string) {
       return async (...args: unknown[]) => {

@@ -107,7 +107,7 @@ pub fn sandbox_active_for(permission: &str) -> bool {
 // ---------------------------------------------------------------------------
 
 /// `ensureWorkspaceLowLabel`: marca la raíz con integridad Baja (icacls + herencia).
-fn ensure_workspace_low_label(root: &str) -> Result<(), String> {
+pub(crate) fn ensure_workspace_low_label(root: &str) -> Result<(), String> {
     let root = root.trim();
     if root.is_empty() {
         return Err("sin carpeta de trabajo".to_string());

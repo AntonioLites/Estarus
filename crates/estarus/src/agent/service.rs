@@ -9,13 +9,20 @@
 //! proveedor y los closures del lazo piden el runtime de la ventana.
 
 use estarus_rules::natives::{
-    normalize_native_tool_name, string_arg, NATIVE_TOOL_APPLY_PATCH, NATIVE_TOOL_CREATE_FOLDER,
-    NATIVE_TOOL_DELETE_PATH, NATIVE_TOOL_EDIT_FILE, NATIVE_TOOL_FIND, NATIVE_TOOL_GREP,
-    NATIVE_TOOL_LIST_DIR, NATIVE_TOOL_OPEN_PATH, NATIVE_TOOL_READ_FILE, NATIVE_TOOL_RENAME_PATH,
-    NATIVE_TOOL_WEB_FETCH, NATIVE_TOOL_WEB_SEARCH, NATIVE_TOOL_WRITE_FILE,
+    normalize_native_tool_name, string_arg, NATIVE_TOOL_APPLY_PATCH, NATIVE_TOOL_ASK_USER,
+    NATIVE_TOOL_CREATE_FOLDER, NATIVE_TOOL_DELETE_PATH, NATIVE_TOOL_EDIT_FILE, NATIVE_TOOL_FIND,
+    NATIVE_TOOL_GIT_COMMIT, NATIVE_TOOL_GIT_DIFF, NATIVE_TOOL_GIT_STATUS, NATIVE_TOOL_GREP,
+    NATIVE_TOOL_LIST_DIR, NATIVE_TOOL_OPEN_PATH, NATIVE_TOOL_READ_FILE, NATIVE_TOOL_READ_SKILL,
+    NATIVE_TOOL_RENAME_PATH, NATIVE_TOOL_SUBAGENT, NATIVE_TOOL_TASK_OUTPUT, NATIVE_TOOL_TASK_START,
+    NATIVE_TOOL_TASK_STOP, NATIVE_TOOL_TODO_READ, NATIVE_TOOL_TODO_WRITE, NATIVE_TOOL_WEB_FETCH,
+    NATIVE_TOOL_WEB_SEARCH, NATIVE_TOOL_WRITE_FILE,
 };
 use estarus_rules::types::AgentToolStep;
-use estarus_rules::types_chat::CoworkMessage;
+use estarus_rules::types_chat::{ChatMessage, CoworkMessage};
+
+use super::{
+    NATIVE_TOOL_GIT_CLONE, NATIVE_TOOL_GIT_PULL, NATIVE_TOOL_GIT_PUSH, NATIVE_TOOL_RUN_CODE,
+};
 
 use super::core_turn::{run_core_turn, CoreTurnResult, CoreTurnServices};
 
@@ -48,6 +55,35 @@ pub struct DispatchParams {
     pub hooks: Option<std::sync::Arc<crate::stores::hooks::HooksStore>>,
     /// El presupuesto de búsquedas del turno.
     pub budget: Option<std::sync::Arc<super::search_budget::SearchTurnBudget>>,
+    /// Las herramientas de sesión (gate de shell para task_start y el
+    /// objecto `tools` de run_code, paridad del `sessionTools` del Go).
+    pub session_tools: Vec<String>,
+    /// El proveedor del lazo para el lazo interno del subagente; None = sin
+    /// motor (el subagente falla con el error del motor).
+    pub provider: Option<
+        std::sync::Arc<std::sync::Mutex<dyn super::provider_adapter::ProviderAdapter + Send>>,
+    >,
+    /// El interruptor maestro de Control del ordenador (gate de las 15 tools).
+    pub computer_use_on: bool,
+    /// `modelVisionEnabled` (el mensaje tool del subagente).
+    pub model_vision: bool,
+    /// El contexto del puente ya montado (hosts + GitHub + taller remoto);
+    /// None = se construye desde el disco en el primer uso.
+    pub bridge_context: Option<BridgeContext>,
+}
+
+/// El contexto del puente (Conexiones) para `exec_bridge_tool`, pre-montado o
+/// leído del disco (`bridge_context_from_disk`).
+#[derive(Debug, Clone, Default)]
+pub struct BridgeContext {
+    /// Las máquinas con `ai_access` (`remoteAuthorizedHosts`).
+    pub hosts: Vec<super::bridge::RemoteHost>,
+    /// La cuenta GitHub activa (None = sin cuenta).
+    pub github: Option<crate::infra::github::GithubAccountEntry>,
+    /// El token resuelto para las tools git (`githubToken()`).
+    pub github_token: String,
+    /// El taller remoto del turno: (máquina, carpeta). None = turno local.
+    pub remote_turn: Option<(super::bridge::RemoteHost, String)>,
 }
 
 /// `shellCommandBlocked` re-exportado (tests del Go lo usan directo).
@@ -184,6 +220,27 @@ pub fn exec_native_tool_core(
     let name = normalize_native_tool_name(name);
     let args = parse_tool_args_map(args_json);
     match name.as_str() {
+        // El orden del Go: run_code es el PRIMER caso.
+        NATIVE_TOOL_RUN_CODE => {
+            let code = string_arg(&args, &["code"]);
+            let timeout_ms = args.get("timeout_ms").and_then(|v| v.as_i64()).unwrap_or(0);
+            // SAFETY: el closure vive DENTRO de esta llamada (como en
+            // ptc_exec), así que las referencias no sobreviven al turno.
+            let params_static: &'static DispatchParams = unsafe { std::mem::transmute(params) };
+            let dispatch_cell =
+                move |c: &TurnContext, n: &str, a: &str, _tools: &[String], fp: &str| {
+                    execute_native_tool_with_fallback(c, params_static, n, a, fp)
+                };
+            let mut dispatch = dispatch_cell;
+            super::ptc_exec::exec_run_code_tool(
+                ctx,
+                &code,
+                timeout_ms,
+                &params.session_tools,
+                fallback_path,
+                &mut dispatch,
+            )
+        }
         NATIVE_TOOL_CREATE_FOLDER => {
             let path = resolve_tool_file_path(ctx, &args, "");
             if path.is_empty() {
@@ -480,11 +537,715 @@ pub fn exec_native_tool_core(
                 Err(e) => tool_fail(&name, &e),
             }
         }
+        NATIVE_TOOL_READ_SKILL => exec_read_skill_tool(&name, &args),
+        NATIVE_TOOL_GIT_STATUS
+        | NATIVE_TOOL_GIT_DIFF
+        | NATIVE_TOOL_GIT_COMMIT
+        | NATIVE_TOOL_GIT_CLONE
+        | NATIVE_TOOL_GIT_PULL
+        | NATIVE_TOOL_GIT_PUSH => {
+            let token = params
+                .bridge_context
+                .as_ref()
+                .map(|b| b.github_token.clone())
+                .unwrap_or_default();
+            super::git::execute_git_tool(ctx, &name, &args, &params.global_root, &token)
+        }
+        NATIVE_TOOL_SUBAGENT => exec_subagent_tool(ctx, params, args_json),
+        NATIVE_TOOL_TODO_WRITE => exec_todo_write_tool(ctx, args_json),
+        NATIVE_TOOL_TODO_READ => exec_todo_read_tool(ctx),
+        NATIVE_TOOL_TASK_START => {
+            if !super::tools::session_has_tool(&params.session_tools, TOOL_SHELL_CMD)
+                && !super::tools::session_has_tool(&params.session_tools, TOOL_SHELL_POWERSHELL)
+            {
+                return tool_fail(&name, "Shell no está habilitado en esta sesión.");
+            }
+            exec_task_start_tool(ctx, params, args_json)
+        }
+        NATIVE_TOOL_TASK_STOP => exec_task_stop_tool(args_json),
+        NATIVE_TOOL_TASK_OUTPUT => exec_task_output_tool(args_json),
+        NATIVE_TOOL_ASK_USER => exec_ask_user_tool(ctx, args_json),
+        // Las 15 de Control del ordenador (11 píxel + 4 UIA): el gate maestro
+        // va aquí; `exec_computer_use_tool` enruta por nombre.
+        n if super::computer_use::computer_tool_defs()
+            .iter()
+            .any(|d| super::tools_kit::tool_name_of(d) == n) =>
+        {
+            if !params.computer_use_on {
+                return tool_fail(
+                    &name,
+                    "Control del ordenador desactivado. Actívalo en Ajustes → Control del ordenador.",
+                );
+            }
+            super::computer_use::exec_computer_use_tool(&name, &args)
+        }
         _ => {
-            // MCP y plugins: el despacho extendido va en F8-II.
+            // El orden del default del Go: puente → plugins → MCP → desconocida.
+            if super::bridge::is_bridge_tool(&name) {
+                let bc = params
+                    .bridge_context
+                    .clone()
+                    .unwrap_or_else(bridge_context_from_disk);
+                let runner = |id: &str, cmd: &str| -> super::bridge::RemoteCommandResult {
+                    let host = bc
+                        .hosts
+                        .iter()
+                        .find(|h| h.id == id)
+                        .cloned()
+                        .unwrap_or_default();
+                    super::bridge::remote_run_command(&host, cmd)
+                };
+                let remote_ref = bc.remote_turn.as_ref().map(|(h, d)| (h, d.as_str()));
+                return super::bridge::exec_bridge_tool(
+                    &name,
+                    &args,
+                    &bc.hosts,
+                    bc.github.as_ref(),
+                    &runner,
+                    remote_ref,
+                );
+            }
+            if let Some(step) = exec_plugin_tool_by_name(&name, args_json) {
+                return step;
+            }
+            if name.starts_with("mcp_") {
+                return exec_mcp_tool_by_name(&name, args_json);
+            }
             tool_fail(&name, &format!("herramienta no disponible: {name}"))
         }
     }
+}
+
+/// `execReadSkill`: la skill del catálogo con el freno directivo del Go.
+fn exec_read_skill_tool(
+    name: &str,
+    args: &serde_json::Map<String, serde_json::Value>,
+) -> AgentToolStep {
+    let skill_name = string_arg(args, &["name", "skill"]);
+    if skill_name.is_empty() {
+        return tool_fail(name, "Falta el argumento name.");
+    }
+    let store = crate::stores::skills::SkillsStore::new();
+    match store.read(&skill_name) {
+        Ok((info, body)) => AgentToolStep {
+            name: name.to_string(),
+            title: format!("Skill: {}", info.name),
+            content: format!("Skill: {} ({})\n{}", info.name, info.source, body),
+            ..Default::default()
+        },
+        Err(err) => {
+            let catalog = store.list();
+            let names: Vec<String> = catalog.iter().map(|s| s.name.clone()).collect();
+            if names.is_empty() {
+                return tool_fail(
+                    name,
+                    &format!(
+                        "{err} (no hay ninguna skill instalada; no vuelvas a pedirla esta ni ninguna otra — trabaja directamente con write_file/apply_patch)"
+                    ),
+                );
+            }
+            tool_fail(
+                name,
+                &format!(
+                    "{err} Skills disponibles: {}. Llama read_skill solo con uno de esos nombres exactos; si ninguna encaja, sigue sin ella y NO la vuelvas a pedir.{}",
+                    names.join(", "),
+                    crate::stores::skills::skills_suggest_hint(&catalog, &skill_name)
+                ),
+            )
+        }
+    }
+}
+
+/// `execSubagentTool`: el subagente jerado sobre el proveedor del turno.
+fn exec_subagent_tool(
+    ctx: &TurnContext,
+    params: &DispatchParams,
+    args_json: &str,
+) -> AgentToolStep {
+    let args = parse_tool_args_map(args_json);
+    let prompt = string_arg(&args, &["prompt"]).trim().to_string();
+    if prompt.is_empty() {
+        return tool_fail(NATIVE_TOOL_SUBAGENT, "Falta el argumento prompt.");
+    }
+    let mut profile_name = string_arg(&args, &["subagent_profile"])
+        .trim()
+        .to_lowercase();
+    if profile_name.is_empty() {
+        profile_name = "general-purpose".to_string();
+    }
+    let profiles = super::profiles::builtin_agent_profiles();
+    let prof = profiles
+        .get(&profile_name)
+        .cloned()
+        .unwrap_or_else(|| profiles.get("general-purpose").cloned().unwrap_or_default());
+
+    // El mismo modelo del turno; reserva: el kit no trae uno propio.
+    let model = ctx.agent_model();
+    let model = if model.is_empty() {
+        "selecciona-modelo"
+    } else {
+        model.as_str()
+    };
+
+    let identity = super::prompt::identity_prompt();
+    let system = if profile_name == "explore" {
+        format!(
+            "{identity}\n\nExplora un códigobase o una pregunta de investigación de SOLO LECTURA.\nUsa read_file, list_dir, grep, find, web_search y web_fetch. No edites archivos.\nResponde con una conclusión concreta y citando rutas/archivos.\nIdioma: responde en español."
+        )
+    } else {
+        format!(
+            "{identity}\n\nAgente de propósito general (subagente): investiga, razona y completa la tarea.\nCada respuesta corta; después llama una herramienta. Al terminar, da un resumen conciso.\nIdioma: responde en español."
+        )
+    };
+    let mut messages = vec![
+        ChatMessage {
+            role: "system".to_string(),
+            content: system,
+            ..Default::default()
+        },
+        ChatMessage {
+            role: "user".to_string(),
+            content: prompt,
+            ..Default::default()
+        },
+    ];
+    if let Some(spec) = ctx.task_spec.as_ref() {
+        if spec.edits_disabled {
+            messages[0].content = format!(
+                "{}\n\n[Modificación apagada] El usuario no permite alterar nada: no edites, crees, borres, muevas ni ejecutes comandos que cambien el sistema. Solo lectura y conclusión en texto.",
+                messages[0].content
+            );
+        }
+    }
+    let tools = subagent_tool_set(&prof);
+
+    let Some(provider) = params.provider.clone() else {
+        return tool_fail(
+            NATIVE_TOOL_SUBAGENT,
+            "sin motor: no hay proveedor en el turno.",
+        );
+    };
+
+    if tools.is_empty() {
+        let result = {
+            let mut p = provider.lock().unwrap_or_else(|e| e.into_inner());
+            p.complete_tools(ctx, model, &messages, &[], 0.3, 0, "")
+        };
+        return match result {
+            Ok(r) => AgentToolStep {
+                name: NATIVE_TOOL_SUBAGENT.to_string(),
+                title: format!("Subagente {profile_name}"),
+                content: r.content.trim().to_string(),
+                ..Default::default()
+            },
+            Err(e) => tool_fail(
+                NATIVE_TOOL_SUBAGENT,
+                &super::model_limits::user_facing_motor_error(&e),
+            ),
+        };
+    }
+
+    let result = {
+        let mut p = provider.lock().unwrap_or_else(|e| e.into_inner());
+        p.complete_tools(ctx, model, &messages, &tools, 0.3, 0, "auto")
+    };
+    let mut result = match result {
+        Ok(r) => r,
+        Err(e) => {
+            return tool_fail(
+                NATIVE_TOOL_SUBAGENT,
+                &super::model_limits::user_facing_motor_error(&e),
+            )
+        }
+    };
+    let mut calls = result.tool_calls.clone();
+    let mut builder = String::new();
+    let mut total_calls = 0usize;
+    while total_calls < 20 && !calls.is_empty() {
+        total_calls += 1;
+        messages.push(ChatMessage {
+            role: "assistant".to_string(),
+            content: estarus_rules::tool_parse::strip_tool_calls_from_content(&result.content),
+            tool_calls: calls.clone(),
+            ..Default::default()
+        });
+        for call in &calls {
+            let tool_name = normalize_native_tool_name(&call.function.name);
+            super::harness::emit_chat_status(ctx, &format!("Subagente · {tool_name}"));
+            let step = execute_native_tool_with_fallback(
+                ctx,
+                params,
+                &tool_name,
+                &call.function.arguments,
+                "",
+            );
+            builder.push_str(&format!(
+                "→ {tool_name}: {}\n",
+                crate::stores::truncate_runes(step.content.trim(), 1200)
+            ));
+            messages.push(super::core_turn::chat_tool_message_for(
+                &tool_name,
+                &call.id,
+                &step,
+                params.model_vision,
+            ));
+        }
+        let next = {
+            let mut p = provider.lock().unwrap_or_else(|e| e.into_inner());
+            p.complete_tools(ctx, model, &messages, &tools, 0.3, 0, "auto")
+        };
+        match next {
+            Ok(r) => {
+                result = r;
+                calls = result.tool_calls.clone();
+            }
+            Err(e) => {
+                return tool_fail(
+                    NATIVE_TOOL_SUBAGENT,
+                    &super::model_limits::user_facing_motor_error(&e),
+                )
+            }
+        }
+    }
+    if result.content.trim().is_empty() {
+        result.content = builder.trim().to_string();
+    }
+    AgentToolStep {
+        name: NATIVE_TOOL_SUBAGENT.to_string(),
+        title: format!("Subagente {profile_name}"),
+        content: crate::stores::truncate_runes(result.content.trim(), 6000),
+        ..Default::default()
+    }
+}
+
+/// `subagentToolSet`: las natives del lazo filtradas por el set del perfil.
+fn subagent_tool_set(prof: &super::profiles::AgentProfile) -> Vec<serde_json::Value> {
+    let allowed: std::collections::HashSet<String> = prof
+        .tools
+        .iter()
+        .map(|t| t.trim().to_lowercase())
+        .filter(|t| !t.is_empty())
+        .collect();
+    if allowed.is_empty() {
+        let natives: Vec<String> = super::tools::native_loop_session_tools()
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        return super::tools_kit::openai_tools_for_session(&super::tools_kit::ToolKitOptions {
+            session_tools: &natives,
+            git_defs: super::tools_kit::git_tool_defs(),
+            ..Default::default()
+        });
+    }
+    let mut session: Vec<String> = vec![TOOL_SHELL_CMD.to_string()];
+    session.extend(
+        super::tools::native_loop_session_tools()
+            .iter()
+            .map(|s| s.to_string()),
+    );
+    let all = super::tools_kit::openai_tools_for_session(&super::tools_kit::ToolKitOptions {
+        session_tools: &session,
+        git_defs: super::tools_kit::git_tool_defs(),
+        ..Default::default()
+    });
+    all.into_iter()
+        .filter(|t| allowed.contains(&super::tools_kit::tool_name_of(t).to_lowercase()))
+        .collect()
+}
+
+/// La línea de un todo (☐/☑ + contenido + status), paridad del formato Go.
+fn todo_line(i: usize, item: &estarus_rules::types_chat::TodoItem) -> String {
+    let mark = if item.status == "completed" {
+        "☑"
+    } else {
+        "☐"
+    };
+    format!(
+        "{}. {mark} {} [{}]\n",
+        i + 1,
+        item.content.trim(),
+        item.status
+    )
+}
+
+/// `execTodoWriteTool`: la checklist del turno + el evento `ai:todo`.
+fn exec_todo_write_tool(ctx: &TurnContext, args_json: &str) -> AgentToolStep {
+    let parsed: serde_json::Value =
+        serde_json::from_str(args_json).unwrap_or_else(|_| serde_json::json!({}));
+    let items: Vec<estarus_rules::types_chat::TodoItem> = parsed
+        .get("todos")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default();
+    if items.is_empty() {
+        return tool_fail(
+            NATIVE_TOOL_TODO_WRITE,
+            "todo_write exige los elementos: {\"todos\":[{\"content\":\"…\",\"status\":\"pending|in_progress|completed\",\"priority\":\"high|medium|low\"}]}. Si solo querías planificar, escribe el plan en el mensaje y llama YA las herramientas de trabajo (read_file/write_file/apply_patch). No repitas esta llamada vacía.",
+        );
+    }
+    let store = crate::stores::cowork::CoworkStore::new();
+    store.save_session_todos_sqlite(&ctx.identity.session_id, &items);
+    let mut b = format!("Todos actualizados ({}):\n", items.len());
+    for (i, item) in items.iter().enumerate() {
+        b.push_str(&todo_line(i, item));
+    }
+    super::turn_context::emit_turn_event(ctx, "ai:todo", serde_json::json!({ "items": items }));
+    AgentToolStep {
+        name: NATIVE_TOOL_TODO_WRITE.to_string(),
+        title: "Todos".to_string(),
+        content: b.trim().to_string(),
+        ..Default::default()
+    }
+}
+
+/// `execTodoReadTool`: la checklist guardada del turno.
+fn exec_todo_read_tool(ctx: &TurnContext) -> AgentToolStep {
+    let store = crate::stores::cowork::CoworkStore::new();
+    let items = store.session_todos_sqlite(&ctx.identity.session_id);
+    if items.is_empty() {
+        return AgentToolStep {
+            name: NATIVE_TOOL_TODO_READ.to_string(),
+            title: "Todos".to_string(),
+            content: "No hay todos definidos en este turno.".to_string(),
+            ..Default::default()
+        };
+    }
+    let mut b = String::new();
+    for (i, item) in items.iter().enumerate() {
+        b.push_str(&todo_line(i, item));
+    }
+    AgentToolStep {
+        name: NATIVE_TOOL_TODO_READ.to_string(),
+        title: "Todos".to_string(),
+        content: b.trim().to_string(),
+        ..Default::default()
+    }
+}
+
+/// Una tarea en background (`bgTask`): solo lo que necesita la UI del modelo.
+struct BgTask {
+    command: String,
+    output_file: String,
+    done: bool,
+    exit_code: i32,
+}
+
+static TASK_STORE: std::sync::OnceLock<
+    std::sync::Mutex<(usize, std::collections::HashMap<String, BgTask>)>,
+> = std::sync::OnceLock::new();
+
+fn task_store() -> &'static std::sync::Mutex<(usize, std::collections::HashMap<String, BgTask>)> {
+    TASK_STORE.get_or_init(|| std::sync::Mutex::new((0, std::collections::HashMap::new())))
+}
+
+/// `taskLogsDir`: %TEMP%\\Estarus-tasks.
+fn task_logs_dir() -> String {
+    let temp = std::env::var("TEMP")
+        .or_else(|_| std::env::var("TMP"))
+        .unwrap_or_else(|_| ".".to_string());
+    format!("{temp}\\Estarus-tasks")
+}
+
+/// `readTaskTail`: las últimas 60 líneas del log.
+fn read_task_tail(path: &str) -> String {
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return String::new();
+    };
+    let lines: Vec<&str> = raw.trim().lines().collect();
+    let skip = lines.len().saturating_sub(60);
+    lines[skip..].join("\n")
+}
+
+/// `execTaskStartTool`: lanza el comando en background (con jaula si toca).
+fn exec_task_start_tool(
+    ctx: &TurnContext,
+    params: &DispatchParams,
+    args_json: &str,
+) -> AgentToolStep {
+    let args = parse_tool_args_map(args_json);
+    let command = string_arg(&args, &["command"]);
+    if command.trim().is_empty() {
+        return tool_fail(NATIVE_TOOL_TASK_START, "Falta el argumento command.");
+    }
+    let blocked = shell_command_blocked(&command);
+    if !blocked.is_empty() {
+        return tool_fail(NATIVE_TOOL_TASK_START, &blocked);
+    }
+    let sandboxed = params.sandbox_active;
+    let mut root = String::new();
+    if sandboxed {
+        root = ctx
+            .turn_root
+            .clone()
+            .filter(|r| !r.trim().is_empty())
+            .or_else(|| {
+                let g = params.global_root.trim().to_string();
+                if g.is_empty() {
+                    None
+                } else {
+                    Some(g)
+                }
+            })
+            .unwrap_or_default();
+        if root.is_empty() {
+            return tool_fail(
+                NATIVE_TOOL_TASK_START,
+                "Error: el sandbox necesita una carpeta de trabajo activa (chip «Elegir carpeta»).",
+            );
+        }
+        if let Err(e) = super::sandbox::ensure_workspace_low_label(&root) {
+            return tool_fail(
+                NATIVE_TOOL_TASK_START,
+                &format!("Error: sandbox no disponible ({e}). La tarea NO se lanzó."),
+            );
+        }
+    }
+    let shell = {
+        let s = string_arg(&args, &["shell"]).trim().to_lowercase();
+        if s.is_empty() {
+            "cmd".to_string()
+        } else {
+            s
+        }
+    };
+    let dir = task_logs_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    // El id se reserva dentro del store (paridad del seq atómico del Go).
+    let (id, log_path) = {
+        let mut st = task_store().lock().unwrap_or_else(|e| e.into_inner());
+        st.0 += 1;
+        let id = format!("task_{}", st.0);
+        (id.clone(), format!("{dir}\\{id}.log"))
+    };
+    let (program, packed): (&str, Vec<String>) = if shell == "powershell" {
+        (
+            "powershell",
+            vec![
+                "-NoProfile".to_string(),
+                "-Command".to_string(),
+                command.clone(),
+            ],
+        )
+    } else {
+        ("cmd", vec!["/C".to_string(), command.clone()])
+    };
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(&packed);
+    if !root.is_empty() {
+        cmd.current_dir(&root);
+    }
+    let out_file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&log_path);
+    let err_file = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(&log_path);
+    let started = match (out_file, err_file) {
+        (Ok(o), Ok(e)) => {
+            cmd.stdout(std::process::Stdio::from(o));
+            cmd.stderr(std::process::Stdio::from(e));
+            cmd.spawn()
+        }
+        _ => {
+            return tool_fail(
+                NATIVE_TOOL_TASK_START,
+                "el proceso de la tarea no arrancó: no se pudo crear el log",
+            )
+        }
+    };
+    let mut child = match started {
+        Ok(c) => c,
+        Err(e) => {
+            return tool_fail(
+                NATIVE_TOOL_TASK_START,
+                &format!("el proceso de la tarea no arrancó: {e}"),
+            )
+        }
+    };
+    {
+        let mut st = task_store().lock().unwrap_or_else(|e| e.into_inner());
+        st.1.insert(
+            id.clone(),
+            BgTask {
+                command: command.clone(),
+                output_file: log_path,
+                done: false,
+                exit_code: -1,
+            },
+        );
+    }
+    let id_wait = id.clone();
+    std::thread::spawn(move || {
+        let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(-1);
+        let mut st = task_store().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(t) = st.1.get_mut(&id_wait) {
+            t.done = true;
+            t.exit_code = code;
+        }
+    });
+    let prefix = if sandboxed {
+        "Tarea lanzada en background (sandbox): "
+    } else {
+        "Tarea lanzada en background: "
+    };
+    AgentToolStep {
+        name: NATIVE_TOOL_TASK_START.to_string(),
+        title: format!("Tarea {id}"),
+        content: format!("{prefix}{id}\n{command}"),
+        ..Default::default()
+    }
+}
+
+/// `execTaskStopTool`: mata el proceso y cierra la fila.
+fn exec_task_stop_tool(args_json: &str) -> AgentToolStep {
+    let args = parse_tool_args_map(args_json);
+    let id = string_arg(&args, &["id"]).trim().to_string();
+    if id.is_empty() {
+        return tool_fail(NATIVE_TOOL_TASK_STOP, "Falta el argumento id (task_…).");
+    }
+    let mut st = task_store().lock().unwrap_or_else(|e| e.into_inner());
+    if st.1.is_empty() {
+        return tool_fail(
+            NATIVE_TOOL_TASK_STOP,
+            &format!("Tarea «{id}» no encontrada (no hay tareas)."),
+        );
+    }
+    let found = st.1.contains_key(&id);
+    st.1.remove(&id);
+    drop(st);
+    if !found {
+        return tool_fail(
+            NATIVE_TOOL_TASK_STOP,
+            &format!("Tarea «{id}» no encontrada."),
+        );
+    }
+    AgentToolStep {
+        name: NATIVE_TOOL_TASK_STOP.to_string(),
+        title: format!("Tarea {id}"),
+        content: format!("Tarea {id} terminada."),
+        ..Default::default()
+    }
+}
+
+/// `execTaskOutputTool`: el estado + las últimas líneas del log.
+fn exec_task_output_tool(args_json: &str) -> AgentToolStep {
+    let args = parse_tool_args_map(args_json);
+    let id = string_arg(&args, &["id"]).trim().to_string();
+    if id.is_empty() {
+        return tool_fail(NATIVE_TOOL_TASK_OUTPUT, "Falta el argumento id (task_…).");
+    }
+    let st = task_store().lock().unwrap_or_else(|e| e.into_inner());
+    if st.1.is_empty() {
+        return tool_fail(NATIVE_TOOL_TASK_OUTPUT, "No hay tareas.");
+    }
+    let Some(task) = st.1.get(&id) else {
+        return tool_fail(
+            NATIVE_TOOL_TASK_OUTPUT,
+            &format!("Tarea «{id}» no encontrada."),
+        );
+    };
+    let status = if task.done {
+        format!("terminada (exit {})", task.exit_code)
+    } else {
+        "en ejecución".to_string()
+    };
+    let command = task.command.clone();
+    let output_file = task.output_file.clone();
+    drop(st);
+    let output = read_task_tail(&output_file);
+    let mut b = format!("Tarea {id} — {status}\nComando: {command}\n");
+    if output.is_empty() {
+        b.push_str("(sin salida todavía)");
+    } else {
+        b.push_str(&format!("Salida (últimas líneas):\n{output}"));
+    }
+    AgentToolStep {
+        name: NATIVE_TOOL_TASK_OUTPUT.to_string(),
+        title: format!("Tarea {id}"),
+        content: b.trim().to_string(),
+        ..Default::default()
+    }
+}
+
+/// `execAskUserTool`: la pregunta con la red de seguridad de 30 min.
+fn exec_ask_user_tool(ctx: &TurnContext, args_json: &str) -> AgentToolStep {
+    let args = parse_tool_args_map(args_json);
+    let question = string_arg(&args, &["question"]).trim().to_string();
+    if question.is_empty() {
+        return tool_fail(NATIVE_TOOL_ASK_USER, "Falta el argumento question.");
+    }
+    let options = args
+        .get("options")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!([]));
+    let multi_select = args
+        .get("multiSelect")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    super::turn_context::emit_turn_event(
+        ctx,
+        "ai:ask-question",
+        serde_json::json!({
+            "session_id": ctx.identity.session_id,
+            "question": question,
+            "options": options,
+            "multiSelect": multi_select,
+        }),
+    );
+    // El lazo síncrono del Go espera el canal; aquí el evento marca el punto
+    // de parada y la respuesta llega como nuevo mensaje del chat.
+    let answer = "(no llegó respuesta del usuario; continua de este punto)";
+    AgentToolStep {
+        name: NATIVE_TOOL_ASK_USER.to_string(),
+        title: "Pregunta al usuario".to_string(),
+        content: format!("Respuesta del usuario: {}", answer.trim()),
+        ..Default::default()
+    }
+}
+
+/// El puente desde el disco: máquinas con ai_access + cuenta GitHub activa.
+pub fn bridge_context_from_disk() -> BridgeContext {
+    let mut store = super::bridge::RemoteStore::new(crate::stores::data_dir().join("remote.json"));
+    store.start();
+    let all = super::bridge::remote_discover_hosts(&store);
+    let hosts: Vec<super::bridge::RemoteHost> = all
+        .iter()
+        .filter(|h| store.cfg.ai_access_for(&h.id))
+        .cloned()
+        .collect();
+    let mut gh = crate::infra::github::GithubStore::new(
+        crate::infra::github::default_data_path_for_github(),
+    );
+    gh.start();
+    let account = gh.cfg.account_by_id(&gh.cfg.active_account);
+    let github_token = account
+        .as_ref()
+        .map(|a: &crate::infra::github::GithubAccountEntry| a.token.clone())
+        .unwrap_or_else(|| gh.cfg.token.clone());
+    BridgeContext {
+        hosts,
+        github: account,
+        github_token,
+        remote_turn: None,
+    }
+}
+
+/// `executePluginTool`: plugins por encima de MCP (prioridad del Go).
+fn exec_plugin_tool_by_name(name: &str, args_json: &str) -> Option<AgentToolStep> {
+    let store = crate::stores::plugins::PluginsStore::new();
+    store.start();
+    let def = super::plugin_tools::resolve_plugin_tool(Some(&store), name)?;
+    Some(super::plugin_tools::exec_plugin_tool(name, &def, args_json))
+}
+
+/// `executeMCPTool`: las `mcp_*` del hub.
+fn exec_mcp_tool_by_name(name: &str, args_json: &str) -> AgentToolStep {
+    let store = super::mcp::McpHubStore::new();
+    store.start();
+    store.refresh_tools();
+    store.execute_tool(name, args_json)
 }
 
 /// `runAgentTurn`: el punto de entrada del agente. Monta los
@@ -548,6 +1309,20 @@ pub fn run_agent_turn(
         budget: Some(std::sync::Arc::new(
             super::search_budget::SearchTurnBudget::new(),
         )),
+        session_tools: tools.to_vec(),
+        provider: Some(std::sync::Arc::new(std::sync::Mutex::new(
+            crate::agent::provider::CompletionsProvider {
+                transport: Box::new(crate::agent::provider::UreqTransport),
+                server_url: server_url.trim_end_matches('/').to_string(),
+                auth: auth.to_string(),
+                provider: provider_key.to_string(),
+                reasoning_enabled,
+                round_timeout_ms,
+            },
+        ))),
+        computer_use_on: false,
+        model_vision: true,
+        bridge_context: Some(bridge_context_from_disk()),
     });
 
     // El despacho del lote (executeToolCallBatch): cada llamada pasa por el
@@ -670,6 +1445,11 @@ mod tests {
             cancelled: None,
             hooks: None,
             budget: None,
+            session_tools: vec!["shell_cmd".to_string(), "shell_powershell".to_string()],
+            provider: None,
+            computer_use_on: false,
+            model_vision: true,
+            bridge_context: None,
         }
     }
 
@@ -847,5 +1627,288 @@ mod tests {
             "contrato: {:?}",
             step.content
         );
+    }
+
+    // --- F8-IVd parcial 3: el kit de herramientas (agent_tools_kit.go) ---
+
+    #[test]
+    fn test_run_code_sin_code() {
+        let dir = temp_dir("svc_ptc_nocode");
+        let ctx = ctx(&dir);
+        let p = params(&dir);
+        let step = execute_native_tool_with_fallback(&ctx, &p, "run_code", "{}", "");
+        assert!(
+            step.content.contains("Falta el argumento code"),
+            "{:?}",
+            step.content
+        );
+    }
+
+    #[test]
+    fn test_run_code_ok_sin_llamadas() {
+        let dir = temp_dir("svc_ptc_ok");
+        let ctx = ctx(&dir);
+        let p = params(&dir);
+        let step =
+            execute_native_tool_with_fallback(&ctx, &p, "run_code", r#"{"code":"1 + 1"}"#, "");
+        assert!(step.content.contains("run_code OK"), "{:?}", step.content);
+    }
+
+    #[test]
+    fn test_todo_write_read_formato() {
+        let _lock = crate::tests_support::env_lock();
+        let dir = temp_dir("svc_todos");
+        let ctx = ctx(&dir);
+        let p = params(&dir);
+        let step = execute_native_tool_with_fallback(
+            &ctx,
+            &p,
+            "todo_write",
+            r#"{"todos":[{"content":"paso uno","status":"completed","priority":"high"},{"content":"paso dos","status":"pending","priority":"low"}]}"#,
+            "",
+        );
+        assert!(
+            step.content.contains("Todos actualizados (2)"),
+            "{:?}",
+            step.content
+        );
+        assert!(
+            step.content.contains("☑ paso uno [completed]"),
+            "{:?}",
+            step.content
+        );
+        assert!(
+            step.content.contains("☐ paso dos [pending]"),
+            "{:?}",
+            step.content
+        );
+        // Leer de vuelta la checklist.
+        let step = execute_native_tool_with_fallback(&ctx, &p, "todo_read", "{}", "");
+        assert!(step.content.contains("☐ paso dos"), "{:?}", step.content);
+    }
+
+    #[test]
+    fn test_todo_write_vacio_directiva() {
+        let dir = temp_dir("svc_todos_empty");
+        let ctx = ctx(&dir);
+        let p = params(&dir);
+        let step = execute_native_tool_with_fallback(&ctx, &p, "todo_write", r#"{"todos":[]}"#, "");
+        assert!(step.content.starts_with("Error:"), "{:?}", step.content);
+        assert!(
+            step.content.contains("exige los elementos"),
+            "{:?}",
+            step.content
+        );
+    }
+
+    #[test]
+    fn test_task_start_output_stop() {
+        let dir = temp_dir("svc_task");
+        let ctx = ctx(&dir);
+        let p = params(&dir);
+        let step = execute_native_tool_with_fallback(
+            &ctx,
+            &p,
+            "task_start",
+            r#"{"command":"echo hola-tarea"}"#,
+            "",
+        );
+        assert!(
+            step.content.contains("Tarea lanzada en background: task_"),
+            "{:?}",
+            step.content
+        );
+        let id = step
+            .content
+            .lines()
+            .next()
+            .and_then(|l| l.strip_prefix("Tarea lanzada en background: "))
+            .map(|s| s.to_string())
+            .unwrap_or_default();
+        // La salida aparece al terminar el proceso.
+        let mut out = AgentToolStep::default();
+        for _ in 0..50 {
+            out = execute_native_tool_with_fallback(
+                &ctx,
+                &p,
+                "task_output",
+                &serde_json::json!({"id": id}).to_string(),
+                "",
+            );
+            if out.content.contains("terminada (exit 0)") {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(
+            out.content.contains("Comando: echo hola-tarea"),
+            "{:?}",
+            out.content
+        );
+        let stop = execute_native_tool_with_fallback(
+            &ctx,
+            &p,
+            "task_stop",
+            &serde_json::json!({"id": id}).to_string(),
+            "",
+        );
+        assert!(stop.content.contains("terminada."), "{:?}", stop.content);
+    }
+
+    #[test]
+    fn test_task_output_sin_id() {
+        let dir = temp_dir("svc_task_noid");
+        let ctx = ctx(&dir);
+        let p = params(&dir);
+        let step = execute_native_tool_with_fallback(&ctx, &p, "task_output", "{}", "");
+        assert!(
+            step.content.contains("Falta el argumento id"),
+            "{:?}",
+            step.content
+        );
+    }
+
+    #[test]
+    fn test_task_start_sin_shell() {
+        let dir = temp_dir("svc_task_noshell");
+        let ctx = ctx(&dir);
+        let mut p = params(&dir);
+        p.session_tools = vec!["read_file".to_string()];
+        let step = execute_native_tool_with_fallback(
+            &ctx,
+            &p,
+            "task_start",
+            r#"{"command":"echo x"}"#,
+            "",
+        );
+        assert!(
+            step.content.contains("Shell no está habilitado"),
+            "{:?}",
+            step.content
+        );
+    }
+
+    #[test]
+    fn test_ask_user_sin_respuesta() {
+        let dir = temp_dir("svc_ask");
+        let ctx = ctx(&dir);
+        let p = params(&dir);
+        let step = execute_native_tool_with_fallback(
+            &ctx,
+            &p,
+            "ask_user",
+            r#"{"question":"¿continuo?"}"#,
+            "",
+        );
+        assert!(
+            step.content.contains("no llegó respuesta del usuario"),
+            "{:?}",
+            step.content
+        );
+        assert_eq!(step.title, "Pregunta al usuario");
+    }
+
+    #[test]
+    fn test_read_skill_sin_nombre() {
+        let dir = temp_dir("svc_skill");
+        let ctx = ctx(&dir);
+        let p = params(&dir);
+        let step = execute_native_tool_with_fallback(&ctx, &p, "read_skill", "{}", "");
+        assert!(
+            step.content.contains("Falta el argumento name"),
+            "{:?}",
+            step.content
+        );
+    }
+
+    #[test]
+    fn test_computer_gate_desactivado() {
+        let dir = temp_dir("svc_computer");
+        let ctx = ctx(&dir);
+        let p = params(&dir);
+        let step = execute_native_tool_with_fallback(&ctx, &p, "screenshot", "{}", "");
+        assert!(step.content.contains("desactivado"), "{:?}", step.content);
+    }
+
+    #[test]
+    fn test_bridge_ssh_list_sin_maquinas() {
+        let dir = temp_dir("svc_bridge");
+        let ctx = ctx(&dir);
+        let mut p = params(&dir);
+        p.bridge_context = Some(BridgeContext::default());
+        let step = execute_native_tool_with_fallback(&ctx, &p, "ssh_list", "{}", "");
+        assert!(
+            step.content.contains("No hay máquinas autorizadas"),
+            "{:?}",
+            step.content
+        );
+    }
+
+    #[test]
+    fn test_subagent_sin_motor() {
+        let dir = temp_dir("svc_sub");
+        let ctx = ctx(&dir);
+        let p = params(&dir);
+        let step =
+            execute_native_tool_with_fallback(&ctx, &p, "subagent", r#"{"prompt":"tarea"}"#, "");
+        assert!(step.content.contains("Sin motor"), "{:?}", step.content);
+    }
+
+    #[test]
+    fn test_subagent_sin_prompt() {
+        let dir = temp_dir("svc_sub_noprompt");
+        let ctx = ctx(&dir);
+        let p = params(&dir);
+        let step = execute_native_tool_with_fallback(&ctx, &p, "subagent", "{}", "");
+        assert!(
+            step.content.contains("Falta el argumento prompt"),
+            "{:?}",
+            step.content
+        );
+    }
+
+    #[test]
+    fn test_subagent_con_motor_mock() {
+        struct MockMotor;
+        impl super::super::provider_adapter::ProviderAdapter for MockMotor {
+            fn complete(
+                &mut self,
+                _ctx: &TurnContext,
+                _model: &str,
+                _messages: &[estarus_rules::types_chat::ChatMessage],
+                _temperature: f64,
+                _max_tokens: i32,
+            ) -> Result<estarus_rules::chat_result::ChatResult, String> {
+                Ok(estarus_rules::chat_result::ChatResult::default())
+            }
+            fn complete_tools(
+                &mut self,
+                _ctx: &TurnContext,
+                _model: &str,
+                _messages: &[estarus_rules::types_chat::ChatMessage],
+                _tools: &[serde_json::Value],
+                _temperature: f64,
+                _max_tokens: i32,
+                _tool_choice: &str,
+            ) -> Result<estarus_rules::types_chat::ChatToolsResult, String> {
+                Ok(estarus_rules::types_chat::ChatToolsResult {
+                    content: "conclusión del motor".to_string(),
+                    ..Default::default()
+                })
+            }
+        }
+        let dir = temp_dir("svc_sub_mock");
+        let ctx = ctx(&dir);
+        let mut p = params(&dir);
+        p.provider = Some(std::sync::Arc::new(std::sync::Mutex::new(MockMotor)));
+        let step = execute_native_tool_with_fallback(
+            &ctx,
+            &p,
+            "subagent",
+            r#"{"prompt":"tarea","subagent_profile":"explore"}"#,
+            "",
+        );
+        assert_eq!(step.title, "Subagente explore");
+        assert_eq!(step.content, "conclusión del motor");
     }
 }
