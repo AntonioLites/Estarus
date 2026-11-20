@@ -1,4 +1,4 @@
-# Publica la version de la línea Rust/Tauri en el canal de actualizaciones:
+﻿# Publica la version de la línea Rust/Tauri en el canal de actualizaciones:
 # GitHub Releases de un repo PUBLICO (por defecto AntonioLites/Estarus-releases,
 # que solo reparte binarios; el codigo vive en AntonioLites/Estarus).
 #
@@ -96,9 +96,9 @@ if ($release) {
     }
     Write-Host 'El release existe pero le faltan assets (intento anterior a medias): se reintentan.'
 } else {
-    # --- 2) Crear el release (GitHub crea el tag vY sobre la rama por defecto) ---
-    $branch = (& git -C $projectRoot rev-parse --abbrev-ref HEAD).Trim()
-    $relBody = @{ tag_name = $Tag; name = "Estarus $Tag"; body = $notes; target_commitish = $branch; draft = $false; prerelease = $false } | ConvertTo-Json -Compress
+    # --- 2) Crear el release (sin target_commitish: GitHub usa la rama por
+    #        defecto del canal, que es 'main' — el repo del código es otro) ---
+    $relBody = @{ tag_name = $Tag; name = "Estarus $Tag"; body = $notes; draft = $false; prerelease = $false } | ConvertTo-Json -Compress
     try {
         $release = Invoke-RestMethod -Method Post -Uri $releaseApi -Headers $headers -Body $relBody -ContentType 'application/json'
     } catch {
@@ -106,16 +106,21 @@ if ($release) {
     }
 }
 
-# --- 3) Subir los assets (upload_url con placeholder ?name=) ---
+# --- 3) Subir los assets. El manifiesto va SIEMPRE con el nombre fijo
+#        'update-manifest.json' (la URL del canal es .../latest/download/
+#        update-manifest.json); el instalador, con el suyo.
 $uploadBase = $release.upload_url.Split('{')[0]
-foreach ($assetPath in @($manifestPath, $artifact)) {
-    $assetName = Split-Path -Leaf $assetPath
-    $assetBytes = [System.IO.File]::ReadAllBytes($assetPath)
+$assets = @(
+    @{ Path = $manifestPath; Name = 'update-manifest.json' },
+    @{ Path = $artifact; Name = $artifactName }
+)
+foreach ($asset in $assets) {
+    $assetBytes = [System.IO.File]::ReadAllBytes($asset.Path)
     try {
-        Invoke-RestMethod -Method Post -Uri "$uploadBase`?name=$assetName" -Headers $headers -Body $assetBytes -ContentType 'application/octet-stream' | Out-Null
-        Write-Host "Subido: $assetName"
+        Invoke-RestMethod -Method Post -Uri "$uploadBase`?name=$($asset.Name)" -Headers $headers -Body $assetBytes -ContentType 'application/octet-stream' | Out-Null
+        Write-Host "Subido: $($asset.Name)"
     } catch {
-        Write-Warning "No se pudo subir $assetName (¿ya estaba?): $($_.Exception.Message)"
+        Write-Warning "No se pudo subir $($asset.Name) (¿ya estaba?): $($_.Exception.Message)"
     }
 }
 Write-Host "Publicado Estarus $Tag en $ChannelRepo."
