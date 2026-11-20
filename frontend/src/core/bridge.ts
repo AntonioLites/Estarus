@@ -45,6 +45,27 @@ const COMMAND_PARAMS: Record<string, readonly string[]> = {
   SetUserInstructions: ['text'],
   ReadSkill: ['name'],
   SetHooksEnabled: ['enabled'],
+  // F8-III (parcial 3): conexiones — remoto, GitHub, proyectos
+  ConnectRemote: ['hostID'],
+  DisconnectRemote: ['hostID'],
+  ProbeRemoteHost: ['hostID'],
+  RunRemoteCommand: ['hostID', 'command'],
+  AddRemoteHost: ['name', 'host', 'user', 'port', 'keyPath'],
+  RemoveRemoteHost: ['hostID'],
+  ResolveRemoteHostKey: ['id', 'trust'],
+  SetRemoteAIAccess: ['hostID', 'enabled'],
+  SetSessionRemoteTarget: ['sessionID', 'hostID', 'remotePath'],
+  ClearSessionRemoteTarget: ['sessionID'],
+  ListRemoteDir: ['hostID', 'dir'],
+  GetRemoteGitStatus: ['hostID', 'dir'],
+  SetGitHubToken: ['token'],
+  AddGitHubAccount: ['token'],
+  UseGitHubAccount: ['accountID'],
+  RemoveGitHubAccount: ['accountID'],
+  SetGitHubAIAccess: ['enabled'],
+  GitProjectPull: ['projectID'],
+  GitProjectPush: ['projectID', 'message'],
+  ImportGitHubProject: ['repoURL', 'targetDir'],
 }
 
 /**

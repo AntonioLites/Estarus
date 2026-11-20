@@ -211,6 +211,21 @@ impl ProjectStore {
         Err("no se encontró el proyecto".to_string())
     }
 
+    /// `ImportGitHubProject` enlaza el repo clonado: fija RepoURL y el sello.
+    pub fn set_project_repo_url(&self, id: &str, repo_url: &str) -> Result<Project, String> {
+        let mut items = self.items.write().unwrap();
+        for index in 0..items.len() {
+            if items[index].id == id {
+                items[index].repo_url = repo_url.to_string();
+                items[index].updated_at = crate::stores::now_rfc3339();
+                let updated = items[index].clone();
+                self.save_locked(&items)?;
+                return Ok(updated);
+            }
+        }
+        Err("no se encontró el proyecto".to_string())
+    }
+
     /// Paridá de `EnsureProjectForSession`.
     pub fn ensure_project_for_session(
         &self,

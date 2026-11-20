@@ -323,7 +323,7 @@ pub fn remote_host_id(host: &str, port: i64) -> String {
 }
 
 /// `remoteFileExists`.
-fn remote_file_exists(path: &str) -> bool {
+pub fn remote_file_exists(path: &str) -> bool {
     std::fs::metadata(path)
         .map(|m| m.is_file())
         .unwrap_or(false)

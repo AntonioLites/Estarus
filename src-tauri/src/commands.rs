@@ -1032,3 +1032,309 @@ pub fn open_hooks_config() -> Result<(), String> {
     let path = store.open_hooks_config()?;
     estarus::agent::exec_tools::open_path_exec_default(false, &path.to_string_lossy())
 }
+
+// ---------------------------------------------------------------------------
+// F8-III (parcial 3): conexiones — equipos remotos (remote_ssh.go /
+// remote_workshop.go). El transporte es el `ssh` del sistema del puerto.
+// ---------------------------------------------------------------------------
+
+use estarus::agent::bridge::RemoteStore;
+use estarus::agent::remote_state as rs;
+
+fn remote_store() -> RemoteStore {
+    let mut store = RemoteStore::new(estarus::stores::data_dir().join("remote.json"));
+    store.start();
+    store
+}
+
+/// El equipo buscado con el error del Go (el host_by_id interno del módulo).
+fn remote_host_or_err(
+    store: &mut RemoteStore,
+    host_id: &str,
+) -> Result<estarus::agent::bridge::RemoteHost, String> {
+    let status = rs::remote_tailscale_status();
+    estarus::agent::bridge::remote_host_by_id(store, host_id, &status)
+        .ok_or_else(|| format!("equipo \"{host_id}\" no encontrado"))
+}
+
+#[tauri::command]
+pub fn get_remote_state() -> estarus::agent::remote_state::RemoteState {
+    rs::remote_state(&mut remote_store())
+}
+
+#[tauri::command]
+pub fn connect_remote(
+    host_id: String,
+) -> Result<estarus::agent::remote_state::RemoteState, String> {
+    rs::connect_remote(&mut remote_store(), &host_id)
+}
+
+#[tauri::command]
+pub fn disconnect_remote(
+    host_id: String,
+) -> Result<estarus::agent::remote_state::RemoteState, String> {
+    rs::disconnect_remote(&mut remote_store(), &host_id)
+}
+
+#[tauri::command]
+pub fn probe_remote_host(
+    host_id: String,
+) -> Result<estarus::agent::remote_state::RemoteState, String> {
+    rs::probe_remote_host(&mut remote_store(), &host_id)
+}
+
+#[tauri::command]
+pub fn run_remote_command(
+    host_id: String,
+    command: String,
+) -> Result<estarus::agent::bridge::RemoteCommandResult, String> {
+    rs::run_remote_command_ui(&mut remote_store(), &host_id, &command)
+}
+
+#[tauri::command]
+pub fn add_remote_host(
+    name: String,
+    host: String,
+    user: String,
+    port: i64,
+    key_path: String,
+) -> Result<estarus::agent::remote_state::RemoteState, String> {
+    rs::add_remote_host(&mut remote_store(), &name, &host, &user, port, &key_path)
+}
+
+#[tauri::command]
+pub fn remove_remote_host(
+    host_id: String,
+) -> Result<estarus::agent::remote_state::RemoteState, String> {
+    rs::remove_remote_host(&mut remote_store(), &host_id)
+}
+
+/// `ResolveRemoteHostKey`: la TOFU de huellas llega con el cliente SSH propio;
+/// con el `ssh` del sistema la confianza vive en ~/.ssh/known_hosts.
+#[tauri::command]
+pub fn resolve_remote_host_key(id: String, trust: bool) {
+    let _ = (id, trust);
+}
+
+#[tauri::command]
+pub fn set_remote_ai_access(
+    host_id: String,
+    enabled: bool,
+) -> Result<estarus::agent::remote_state::RemoteState, String> {
+    rs::set_remote_ai_access(&mut remote_store(), &host_id, enabled)
+}
+
+/// `SetSessionRemoteTarget`: fija la carpeta del chat en el equipo remoto.
+#[tauri::command]
+pub fn set_session_remote_target(
+    session_id: String,
+    host_id: String,
+    remote_path: String,
+) -> Result<serde_json::Value, String> {
+    let mut store = remote_store();
+    let host = remote_host_or_err(&mut store, &host_id)?;
+    if !store.cfg.ai_access_for(&host.id) {
+        return Err(format!(
+            "Activa antes el interruptor «IA» de {} en Conexiones para que la IA pueda trabajar allí.",
+            host.name
+        ));
+    }
+    // Conectar primero si la sesión no está viva (paridad del Go).
+    if !store.sessions.contains_key(&host.id) {
+        rs::connect_remote(&mut store, &host.id)?;
+    }
+    // La ruta canónica la pone el equipo: «cd» + «pwd» resuelven enlaces.
+    let remote_path = remote_path.trim().to_string();
+    let command = if remote_path.is_empty() {
+        "pwd".to_string()
+    } else {
+        format!(
+            "cd {} 2>/dev/null || exit 3\npwd",
+            estarus::agent::bridge::remote_path_cd(&remote_path)
+        )
+    };
+    let result = rs::run_remote_command_ui(&mut store, &host.id, &command)?;
+    if result.exit_code == 3 {
+        return Err(format!(
+            "La carpeta {remote_path} no existe en {}.",
+            host.name
+        ));
+    }
+    if !result.ok {
+        let mut message = result.stderr.trim().to_string();
+        if message.is_empty() {
+            message = result.error.trim().to_string();
+        }
+        if message.is_empty() {
+            message = "no se pudo abrir la carpeta".to_string();
+        }
+        return Err(message);
+    }
+    let mut canonical = result.stdout.trim().to_string();
+    for line in result.stdout.split('\n') {
+        let line = line.trim();
+        if line.starts_with('/') {
+            canonical = line.to_string();
+            break;
+        }
+    }
+    if !canonical.starts_with('/') {
+        return Err("el equipo no devolvió una ruta válida".to_string());
+    }
+    let target = rs::encode_remote_target(&host.id, &canonical);
+    let cowork = estarus::stores::cowork::CoworkStore::new();
+    let found = cowork.with_session_mut(&session_id, &mut |s| {
+        s.ssh_target = target.clone();
+    });
+    if !found {
+        return Err("la sesión ya no existe".to_string());
+    }
+    Ok(serde_json::json!({ "session_id": session_id, "ssh_target": target }))
+}
+
+/// `ClearSessionRemoteTarget`: el chat vuelve al propio ordenador.
+#[tauri::command]
+pub fn clear_session_remote_target(session_id: String) -> Result<serde_json::Value, String> {
+    let cowork = estarus::stores::cowork::CoworkStore::new();
+    let found = cowork.with_session_mut(&session_id, &mut |s| {
+        s.ssh_target.clear();
+    });
+    if !found {
+        return Err("la sesión ya no existe".to_string());
+    }
+    Ok(serde_json::json!({ "session_id": session_id, "ssh_target": "" }))
+}
+
+#[tauri::command]
+pub fn list_remote_dir(
+    host_id: String,
+    dir: String,
+) -> Result<estarus::agent::remote_state::RemoteListing, String> {
+    rs::list_remote_dir(&mut remote_store(), &host_id, &dir)
+}
+
+#[tauri::command]
+pub fn get_remote_git_status(
+    host_id: String,
+    dir: String,
+) -> Result<estarus::agent::remote_state::RemoteGitStatus, String> {
+    rs::get_remote_git_status(&mut remote_store(), &host_id, &dir)
+}
+
+// -- GitHub (github_accounts.go / github_connect.go) y Centralita --
+
+use estarus::agent::github_ui as ghu;
+
+#[tauri::command]
+pub fn get_github_status() -> estarus::infra::github::GitHubStatus {
+    ghu::get_github_status(&mut ghu::github_store())
+}
+
+#[tauri::command]
+pub fn connect_github() -> Result<estarus::infra::github::GitHubStatus, String> {
+    ghu::connect_github(&mut ghu::github_store())
+}
+
+#[tauri::command]
+pub fn disconnect_github() -> Result<estarus::infra::github::GitHubStatus, String> {
+    ghu::disconnect_github(&mut ghu::github_store())
+}
+
+#[tauri::command]
+pub fn set_github_token(token: String) -> Result<estarus::infra::github::GitHubStatus, String> {
+    ghu::set_github_token(&mut ghu::github_store(), &token)
+}
+
+#[tauri::command]
+pub fn clear_github_token() -> Result<estarus::infra::github::GitHubStatus, String> {
+    ghu::clear_github_token(&mut ghu::github_store())
+}
+
+#[tauri::command]
+pub fn open_github_token_page() -> Result<(), String> {
+    ghu::open_github_token_page()
+}
+
+#[tauri::command]
+pub fn list_github_accounts() -> estarus::agent::github_ui::GitHubAccountsInfo {
+    ghu::list_github_accounts(&mut ghu::github_store())
+}
+
+#[tauri::command]
+pub fn add_github_account(
+    token: String,
+) -> Result<estarus::agent::github_ui::GitHubAccountsInfo, String> {
+    ghu::add_github_account(&mut ghu::github_store(), &token)
+}
+
+#[tauri::command]
+pub fn use_github_account(
+    account_id: String,
+) -> Result<estarus::infra::github::GitHubStatus, String> {
+    ghu::use_github_account(&mut ghu::github_store(), &account_id)
+}
+
+#[tauri::command]
+pub fn remove_github_account(
+    account_id: String,
+) -> Result<estarus::agent::github_ui::GitHubAccountsInfo, String> {
+    ghu::remove_github_account(&mut ghu::github_store(), &account_id)
+}
+
+#[tauri::command]
+pub fn set_github_ai_access(
+    enabled: bool,
+) -> Result<estarus::agent::github_ui::GitHubAccountsInfo, String> {
+    ghu::set_github_ai_access(&mut ghu::github_store(), enabled)
+}
+
+#[tauri::command]
+pub fn list_github_repos() -> Result<Vec<estarus::infra::github::GitHubRepo>, String> {
+    ghu::list_github_repos(&ghu::github_store())
+}
+
+#[tauri::command]
+pub fn get_centralita_state() -> serde_json::Value {
+    ghu::get_centralita_state()
+}
+
+// -- proyectos git (projects.go) --
+
+fn projects_store() -> estarus::stores::projects::ProjectStore {
+    let store = estarus::stores::projects::ProjectStore::new();
+    store.start();
+    store
+}
+
+#[tauri::command]
+pub fn get_projects() -> Vec<estarus::stores::projects::Project> {
+    projects_store().get_projects()
+}
+
+#[tauri::command]
+pub fn git_project_pull(project_id: String) -> Result<String, String> {
+    ghu::git_project_pull(&projects_store(), &ghu::github_store(), &project_id)
+}
+
+#[tauri::command]
+pub fn git_project_push(project_id: String, message: String) -> Result<String, String> {
+    ghu::git_project_push(
+        &projects_store(),
+        &ghu::github_store(),
+        &project_id,
+        &message,
+    )
+}
+
+#[tauri::command]
+pub fn import_github_project(
+    repo_url: String,
+    target_dir: String,
+) -> Result<estarus::stores::projects::Project, String> {
+    ghu::import_github_project(
+        &projects_store(),
+        &ghu::github_store(),
+        &repo_url,
+        &target_dir,
+    )
+}
