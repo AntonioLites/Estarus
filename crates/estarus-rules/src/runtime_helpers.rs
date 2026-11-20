@@ -129,6 +129,9 @@ mod tests {
 
     #[test]
     fn test_corrupt_rewrite_nudge_ramas() {
+        // Lee carpetas de usuario (%USERPROFILE%) indirectamente: el lock
+        // evita solapar con los tests que lo cambian.
+        let _g = crate::tests_support::env_lock();
         let dir = crate::tests_support::temp_dir("rt_corrupt");
         let p = format!("{}\\notas.md", dir);
         std::fs::write(&p, "# notas\n").unwrap();

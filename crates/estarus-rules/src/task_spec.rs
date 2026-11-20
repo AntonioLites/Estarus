@@ -1226,6 +1226,9 @@ mod tests {
     /// Rust la función toma `&mut TaskSpec` y no admite nil.)
     #[test]
     fn test_ajuste_del_objetivo_canonicos() {
+        // Lee carpetas de usuario (%USERPROFILE%) indirectamente: el lock
+        // evita solapar con los tests que lo cambian.
+        let _g = crate::tests_support::env_lock();
         let dir = crate::tests_support::temp_dir("ts_canon");
         let html = format!("{}\\{}", dir, "index.html");
         write_file_for_rules_test(&html, ORB_WITH_LOOP);
@@ -1361,6 +1364,9 @@ mod tests {
     /// 97, 120 y 135).
     #[test]
     fn test_infer_task_spec_sticky_y_carpetas() {
+        // Lee carpetas de usuario (%USERPROFILE%) indirectamente: el lock
+        // evita solapar con los tests que lo cambian.
+        let _g = crate::tests_support::env_lock();
         let dir = crate::tests_support::temp_dir("ts_sticky");
         let html = format!("{}\\{}", dir, "index.html");
         write_file_for_rules_test(&html, ORB_WITH_LOOP);
@@ -1510,6 +1516,9 @@ mod tests {
     /// charla (158).
     #[test]
     fn test_infer_task_spec_pivot_chachat() {
+        // Lee carpetas de usuario (%USERPROFILE%) indirectamente: el lock
+        // evita solapar con los tests que lo cambian.
+        let _g = crate::tests_support::env_lock();
         // El pivote de charla (task_spec.go:158): ni creación, ni fix, ni
         // lectura.
         let chiste = infer_task_spec("gracias", &[], "");
@@ -1797,6 +1806,9 @@ mod tests {
 
     #[test]
     fn test_is_bare_desktop_index_html_ramas() {
+        // Lee carpetas de usuario (%USERPROFILE%) indirectamente: el lock
+        // evita solapar con los tests que lo cambian.
+        let _g = crate::tests_support::env_lock();
         assert!(!is_bare_desktop_index_html(""));
         assert!(!is_bare_desktop_index_html("   "));
         let desktop = crate::workspace::user_desktop_dir();

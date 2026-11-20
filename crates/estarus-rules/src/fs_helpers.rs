@@ -1559,6 +1559,9 @@ mod tests {
     /// directorio cedido con barras normales).
     #[test]
     fn test_extract_absolute_dir_from_prompt_cuatro_caminos() {
+        // Lee carpetas de usuario (%USERPROFILE%) indirectamente: el lock
+        // evita solapar con los tests que lo cambian.
+        let _g = crate::tests_support::env_lock();
         let dir = crate::tests_support::temp_dir("fs_absdir");
         // El fichero con extensión cede a su directorio (fs_helpers.go:82);
         // se compara normalizando separadores (ver espejo ignorado).
@@ -1644,6 +1647,9 @@ mod tests {
 
     #[test]
     fn test_double_folder_idempotent() {
+        // Lee carpetas de usuario (%USERPROFILE%) indirectamente: el lock
+        // evita solapar con los tests que lo cambian.
+        let _g = crate::tests_support::env_lock();
         let dest = resolve_create_destination_at(
             "hazlo en la carpeta proyecto, un html",
             "C:\\workspace\\proyecto",
