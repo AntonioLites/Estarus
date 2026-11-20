@@ -61,7 +61,7 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 | F4 | Infra + updates (ed25519 con el mismo payload) | ✅ (17/11/2026) |
 | F5 | Agente (turn, frenos, compact, plan, tools, parallel, salvage, journal) | ✅ (19/11) — lazo completo e2e con provider scriptado, 10 baterías de frenos |
 | F6 | Wires (OpenAI/Anthropic, web_search, hub) | 🔶 F6a-F6e-2 ✅ (19/11); queda F6f: motor de ronda conectado al proveedor (con F8-II) |
-| F7 | Computer use + SSH (`windows-sys`, ssh_config, Tailscale) | 🔶 F7a shell real ✅, F7b computer use declarativo ✅, F7c-1 clima ✅, F7c-2 Win32 ✅ (19/11); queda sandbox real + UIA (con F8) |
+| F7 | Computer use + SSH (`windows-sys`, ssh_config, Tailscale) | ✅ (19-20/11) — sandbox real y UIA cerrados con F8-IVd (parciales 1-2) |
 | F8 | Service App + bindings (`#[tauri::command]`, `bridge.ts` con `invoke`) | 🔶 F8-I despacho ✅, F8-II run_agent_turn ✅, F8-III hooks/breaker ✅, F8-IVa CU ✅, F8-IVb Tauri/bridge ✅, F8-IVc run_code ✅, F8-IVd (3 parciales) ✅, F8-III bindings (3 parciales: bridge UI + workspace/hooks + conexiones) ✅ (20/11); quedan las vistas de motor local (ModelHubPanel), Centralita plane y cowork CRUD |
 | F9 | Ventana/bandeja/cristal multiplataforma (Win/macOS/Linux) | ✅ (20/11) — cerrar-a-bandeja, instancia única, tray con icono/clic, Acrylic con soporte de build, frontend sin Wails |
 | F10 | CI + publicación (manifest firmado, seis sitios) | 🔶 CI (5 puertas) ✅, sign-manifest Rust ✅, check-versions ✅ (20/11); queda el pipeline de publicación con el build de producto (F12) |
