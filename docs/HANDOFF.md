@@ -545,7 +545,12 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 
 1. Lleer esti HANDOFF (la historia de fase va arriba→abajo; el guion de la fase en curso
    está en «Guion F5 restante» / «F6 (19/11) — EN CURSO») y `docs/INDICE.md`.
-2. **Siguiente paso concreto: F12 (cierre)** — tag `v0.2.0`, revisión del
+2. **F12 hecho (20/11/2026):** tag `v0.2.0` puesto, bloque de cierre en este
+   HANDOFF y nota en el HANDOFF de la línea Go. **Abierto:** el pipeline de
+   publicación del canal (instalador NSIS/MSI + `update-manifest.json` firmado
+   con `tooling/sign-manifest` + subida a `AntonioLites/Estarus-releases`) y
+   las vistas de motor local/Centralita plane/monitor/CRUD cowork, cada una
+   con su fase cuando toque. Origen de — tag `v0.2.0`, revisión del
    historial y nota en el HANDOFF de la línea Go. El pipeline de publicación
    del canal (instalador NSIS + manifest firmado con `tooling/sign-manifest`
    + subida) queda para cuando se decida el repositorio de releases.
