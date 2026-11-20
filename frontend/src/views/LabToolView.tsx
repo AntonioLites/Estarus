@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Gauge, LoaderCircle, Zap } from 'lucide-react'
 import '../styles/lab.css'
 import { appBridge as wailsApp } from '../core/bridge'
-import { wailsRuntime } from '../core/wails-runtime'
+import { appRuntime } from '../core/app-runtime'
 
 type LabToolStatus = {
   id: string
@@ -29,7 +29,7 @@ type LabBridge = {
 const appBridge = () => wailsApp<LabBridge>()
 
 function runtimeBridge() {
-  return wailsRuntime()
+  return appRuntime()
 }
 
 type LabKind = 'latency' | 'sparkdash'

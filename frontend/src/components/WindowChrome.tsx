@@ -1,6 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import { Minus, Square, X } from 'lucide-react'
-import { Window as WailsWindow } from '@wailsio/runtime'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+
+// La ventana Tauri actual (la chrome controla cerrar-a-bandeja, minimizar y
+// maximizar). El arrastre va por `data-tauri-drag-region`: el atributo vale
+// para el elemento que lo lleva (los hijos sin él no arrastran).
+const appWindow = getCurrentWindow()
 
 export function WindowChrome({
   brand,
@@ -22,34 +27,33 @@ export function WindowChrome({
       setCloseConfirm(true)
       return
     }
-    void WailsWindow.Hide()
+    void appWindow.hide()
   }
 
   return (
-    <div className={`window-chrome ${center ? 'has-center' : ''} ${className}`.trim()} data-wails-drag>
-      <div className="window-chrome-start" data-wails-no-drag>
-        <div className="window-brand-stack">
-          {brand}
-        </div>
+    <div
+      className={`window-chrome ${center ? 'has-center' : ''} ${className}`.trim()}
+      data-tauri-drag-region
+    >
+      <div className="window-chrome-start">
+        <div className="window-brand-stack">{brand}</div>
       </div>
       {center ? (
         <>
-          <div className="window-chrome-drag" aria-hidden />
-          <div className="window-chrome-center" data-wails-no-drag>
-            {center}
-          </div>
-          <div className="window-chrome-drag" aria-hidden />
+          <div className="window-chrome-drag" aria-hidden data-tauri-drag-region />
+          <div className="window-chrome-center">{center}</div>
+          <div className="window-chrome-drag" aria-hidden data-tauri-drag-region />
         </>
       ) : (
-        <div className="window-chrome-drag" aria-hidden />
+        <div className="window-chrome-drag" aria-hidden data-tauri-drag-region />
       )}
-      <div className="window-chrome-end" data-wails-no-drag>
+      <div className="window-chrome-end">
         {end}
         <div className="window-chrome-controls">
-          <button type="button" className="window-chrome-btn" aria-label="Minimizar" onClick={() => void WailsWindow.Minimise()}>
+          <button type="button" className="window-chrome-btn" aria-label="Minimizar" onClick={() => void appWindow.minimize()}>
             <Minus size={14} />
           </button>
-          <button type="button" className="window-chrome-btn" aria-label="Maximizar" onClick={() => void WailsWindow.ToggleMaximise()}>
+          <button type="button" className="window-chrome-btn" aria-label="Maximizar" onClick={() => void appWindow.toggleMaximize()}>
             <Square size={12} />
           </button>
           <button type="button" className="window-chrome-btn close" aria-label="Cerrar" onClick={requestClose}>
@@ -60,7 +64,6 @@ export function WindowChrome({
       {closeConfirm ? (
         <div
           className="native-modal-backdrop"
-          data-wails-no-drag
           onMouseDown={(event) => event.target === event.currentTarget && setCloseConfirm(false)}
         >
           <div className="confirm-dialog">
@@ -73,7 +76,7 @@ export function WindowChrome({
                 className="danger"
                 onClick={() => {
                   setCloseConfirm(false)
-                  void WailsWindow.Hide()
+                  void appWindow.hide()
                 }}
               >
                 Esconder en segundo plano

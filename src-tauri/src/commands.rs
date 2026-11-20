@@ -446,16 +446,17 @@ pub fn read_session_log(session_id: String, kind: String) -> String {
     estarus::stores::session_log::read_session_log(&session_id, &kind)
 }
 
-// -- apariencia (appearance.go): el cristal se guarda en appearance.json --
+// -- apariencia (appearance.go → stores/appearance.rs en el crate) --
 
 #[tauri::command]
 pub fn get_appearance() -> serde_json::Value {
-    serde_json::json!({ "glass": glass_enabled(), "restart_required": false })
+    let prefs = estarus::stores::appearance::load_appearance();
+    serde_json::json!({ "glass": prefs.glass, "restart_required": false })
 }
 
 #[tauri::command]
 pub fn set_appearance_glass(on: bool) -> serde_json::Value {
-    if save_glass(on).is_err() {
+    if estarus::stores::appearance::save_glass(on).is_err() {
         return serde_json::json!({ "glass": !on, "restart_required": true });
     }
     serde_json::json!({ "glass": on, "restart_required": true })
@@ -463,22 +464,7 @@ pub fn set_appearance_glass(on: bool) -> serde_json::Value {
 
 /// `GlassEnabledAtStartup`: lo que main.rs mira antes de crear la ventana.
 pub fn glass_enabled() -> bool {
-    let path = estarus::stores::data_dir().join("appearance.json");
-    let Ok(raw) = std::fs::read_to_string(path) else {
-        return false;
-    };
-    serde_json::from_str::<serde_json::Value>(&raw)
-        .ok()
-        .and_then(|v| v.get("glass").and_then(|g| g.as_bool()))
-        .unwrap_or(false)
-}
-
-fn save_glass(on: bool) -> Result<(), String> {
-    let dir = estarus::stores::data_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let raw = serde_json::to_string_pretty(&serde_json::json!({ "glass": on }))
-        .map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("appearance.json"), raw).map_err(|e| e.to_string())
+    estarus::stores::appearance::glass_enabled()
 }
 
 // -- «Modificación» (chat_edits.go): %APPDATA%\Estarus\chat_edits.txt --
@@ -1114,6 +1100,19 @@ pub fn remove_remote_host(
 #[tauri::command]
 pub fn resolve_remote_host_key(id: String, trust: bool) {
     let _ = (id, trust);
+}
+
+/// `PendingRemoteHostKey`: la pregunta TOFU pendiente, si la hay (R72). Sin
+/// gate nativo todavía, nunca la hay: la UI recibe null y no monta tarjeta.
+#[tauri::command]
+pub fn pending_remote_host_key() -> Option<serde_json::Value> {
+    None
+}
+
+/// `ActivateControl`: valida la clave contra Control y activa Centralita.
+#[tauri::command]
+pub fn activate_control(key: String) -> Result<serde_json::Value, String> {
+    ghu::activate_control(&key)
 }
 
 #[tauri::command]

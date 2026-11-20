@@ -480,6 +480,135 @@ fn probe_centralita(base: &str, key: &str) -> bool {
     req.call().is_ok()
 }
 
+/// Los hosts de Estarus Control que prueban activación (`activateControlHosts`).
+pub const CONTROL_HOSTS: [&str; 3] = [
+    "https://estarus-control.catfish-bonito.ts.net",
+    "http://estarus-control.catfish-bonito.ts.net:8888",
+    "http://nanomachine1.catfish-bonito.ts.net:8888",
+];
+
+/// `controlActivation` (lo que Control responde al activar). Los campos de
+/// perfil que aún no se consumen llegan con la fase Centralita.
+#[allow(dead_code)]
+#[derive(Debug, Default, Deserialize)]
+struct ControlActivation {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    email: String,
+    #[serde(default)]
+    model: String,
+    #[serde(default)]
+    models: Vec<String>,
+    #[serde(default)]
+    display_name: String,
+    #[serde(rename = "openai_base_url", default)]
+    openai_base_url: String,
+}
+
+/// `controlError` (el error estructurado de Control).
+#[derive(Debug, Default, Deserialize)]
+struct ControlError {
+    #[serde(default)]
+    error: ControlErrorInner,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct ControlErrorInner {
+    #[serde(default)]
+    code: String,
+    #[serde(default)]
+    message: String,
+}
+
+/// `ActivateControl`: valida la clave contra Control y activa el perfil
+/// Centralita. La credencial vive en la config de IA local (el store de
+/// perfiles del Go llega con la fase Centralita).
+pub fn activate_control(key: &str) -> Result<serde_json::Value, String> {
+    let key = key.trim();
+    if key.is_empty() {
+        return Err("pega tu clave de acceso para activar Estarus".to_string());
+    }
+    for base in CONTROL_HOSTS {
+        let url = format!("{}/v1/activate", base.trim_end_matches('/'));
+        let response = ureq::post(&url)
+            .timeout(std::time::Duration::from_secs(12))
+            .send_string(&serde_json::json!({ "api_key": key }).to_string());
+        match response {
+            Ok(resp) => {
+                let body = resp.into_string().unwrap_or_default();
+                let act: ControlActivation = serde_json::from_str(body.trim())
+                    .map_err(|e| format!("respuesta de Control no válida: {e}"))?;
+                return activate_control_finish(base, key, act);
+            }
+            Err(ureq::Error::Status(code, resp)) => {
+                // El host respondió (es Control): no sigas probando.
+                let body = resp.into_string().unwrap_or_default();
+                let cerr: ControlError = serde_json::from_str(body.trim()).unwrap_or_default();
+                match cerr.error.code.as_str() {
+                    "invalid_api_key" | "missing_api_key" => {
+                        return Err("la clave de acceso no es válida; revísala o pide una nueva"
+                            .to_string());
+                    }
+                    "user_disabled" => {
+                        return Err(
+                            "tu cuenta está desactivada; contacta con el administrador".to_string()
+                        );
+                    }
+                    "quota_exceeded" => {
+                        return Err(
+                            "tu cuota de tokens está agotada; contacta con el administrador"
+                                .to_string(),
+                        );
+                    }
+                    _ => {
+                        return Err(format!(
+                            "Control respondió {code}: {}",
+                            cerr.error.message.trim()
+                        ));
+                    }
+                }
+            }
+            // Red caída: probar el siguiente host.
+            Err(_) => continue,
+        }
+    }
+    Err("no se pudo contactar con Estarus Control; comprueba tu conexión a internet o inténtalo en unos minutos".to_string())
+}
+
+/// `activateControlFinish`: fija la credencial y conmuta a Centralita.
+fn activate_control_finish(
+    base: &str,
+    key: &str,
+    act: ControlActivation,
+) -> Result<serde_json::Value, String> {
+    let chat_url = format!("{}/v1", base.trim_end_matches('/'));
+    let model = act.model.trim().to_string();
+    // El nombre visible del perfil lo guarda el store de perfiles Centralita
+    // (fase propia); aquí solo manda el modelo.
+    let _display = if act.display_name.trim().is_empty() {
+        model.clone()
+    } else {
+        act.display_name.trim().to_string()
+    };
+    let store = crate::stores::local_ai::LocalAIStore::new();
+    store.start();
+    store.set_server_url(&chat_url)?;
+    store.set_api_key(key)?;
+    store.set_provider(crate::stores::local_ai::AI_PROVIDER_CENTRALITA)?;
+    if !model.is_empty() {
+        store.set_active_model(&model)?;
+    }
+    let mut state = get_centralita_state();
+    if state["message"].as_str().unwrap_or("").is_empty() {
+        state["message"] = serde_json::json!(format!(
+            "Conectado a Estarus Control como {}.",
+            act.name.trim()
+        ));
+    }
+    Ok(state)
+}
+
 /// `GetCentralitaState`: lo que el panel de Centralita muestra. El store de
 /// perfiles del Go llega con la fase Centralita; el estado sale de la config
 /// de IA local (URL/modelo/clave).

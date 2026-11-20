@@ -3,7 +3,7 @@ import { DownloadCloud, X } from 'lucide-react'
 // P4.5: mismo acceso que el resto de la app (appBridge), no bindings directas —
 // antes había dos vías paralelas al canal de updates que podían divergir.
 import { appBridge } from '../core/bridge'
-import { wailsRuntime } from '../core/wails-runtime'
+import { appRuntime } from '../core/app-runtime'
 
 type UpdateBridge = {
   CheckForUpdates?: () => Promise<UpdateStatusFull>
@@ -49,7 +49,7 @@ export default function UpdateModal({ open, onClose }: { open: boolean; onClose:
 
   useEffect(() => {
     if (!open) return
-    const off = wailsRuntime().EventsOn?.('app:update', (payload?: { stage?: string; percent?: number }) => {
+    const off = appRuntime().EventsOn?.('app:update', (payload?: { stage?: string; percent?: number }) => {
       if (!payload) return
       if (payload.stage === 'download') {
         setPhase('downloading')

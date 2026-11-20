@@ -5,6 +5,7 @@
 //! `APPDATA` ahí; aquí el equivalente es la variable de entorno `APPDATA`
 //! (con lock de aislamiento para el paralelismo de Rust).
 
+pub mod appearance;
 pub mod commands;
 pub mod computer_use;
 pub mod cowork;

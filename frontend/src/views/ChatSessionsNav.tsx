@@ -1,5 +1,5 @@
 import { appBridge } from '../core/bridge'
-import { wailsRuntime } from '../core/wails-runtime'
+import { appRuntime } from '../core/app-runtime'
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type KeyboardEvent } from 'react'
 import { Archive, Check, Pencil, Pin, PinOff, RotateCcw, Trash2, X } from 'lucide-react'
 import { isPinnedChat, readPinnedChatIds, savePinnedChatIds, togglePinnedChat } from '../core/pinnedChats'
@@ -124,7 +124,7 @@ export function useChatSessions(activeSessionId?: string) {
     window.addEventListener('estarus-chats-changed', onChatsChanged)
     // El auto-título con contexto lo propone el backend al terminar el
     // primer intercambio: refrescamos para verlo al momento.
-    const offTitle = wailsRuntime().EventsOn?.('cowork:title-changed', () => {
+    const offTitle = appRuntime().EventsOn?.('cowork:title-changed', () => {
       invalidateChatSessionCache()
       void refresh(true)
     })

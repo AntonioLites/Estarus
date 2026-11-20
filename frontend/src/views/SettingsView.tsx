@@ -25,7 +25,7 @@ import PluginsView from './PluginsView'
 import type { UserProfile } from './ProfilePanel'
 import { APP_VERSION } from '../core/version'
 import { appBridge } from '../core/bridge'
-import { wailsRuntime } from '../core/wails-runtime'
+import { appRuntime } from '../core/app-runtime'
 import { readAdminPrefs, setShowToksIndicator, setShowChatLogsPref } from '../core/adminPrefs'
 
 export type TextSize = 'comfortable' | 'large' | 'extra-large'
@@ -107,7 +107,7 @@ function bridge(): AppBridge | undefined {
 }
 
 function runtimeBridge() {
-  return wailsRuntime()
+  return appRuntime()
 }
 
 const sizeOptions: Array<{ id: TextSize; label: string; description: string; sample: string }> = [

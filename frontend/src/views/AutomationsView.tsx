@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ArrowRight, Bot, CalendarClock, CheckCircle2, Clock3, FileText, Pencil, Play, Plus, RefreshCw, ShieldCheck, Sparkles, Trash2, Workflow, XCircle } from 'lucide-react'
 import '../styles/automations.css'
 import { appBridge as wailsApp } from '../core/bridge'
-import { wailsRuntime } from '../core/wails-runtime'
+import { appRuntime } from '../core/app-runtime'
 
 type AutomationRun = { at: string; trigger: string; status: string; message: string }
 type Automation = { id: string; name: string; description: string; kind: string; action: string; prompt: string; model: string; cron: string; max_runs: number; enabled: boolean; last_run: string; last_status: string; last_message: string; next_run: string; run_count: number; running: boolean; history: AutomationRun[]; steps: string[]; trigger: string; action_label: string; created_at: string }
@@ -86,7 +86,7 @@ export default function AutomationsView() {
 
   // Refresco en vivo tras ejecuciones de horario (Go emite `automations:changed`).
   useEffect(() => {
-    const runtime = wailsRuntime()
+    const runtime = appRuntime()
     const off = runtime?.EventsOn?.('automations:changed', reload)
     return () => { off?.() }
   }, [reload])

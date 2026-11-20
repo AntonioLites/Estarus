@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { KeyRound, Plug, X } from 'lucide-react'
-import { PendingRemoteHostKey, ResolveRemoteHostKey } from '../../bindings/estarus.local/core/internal/estarus/app'
+import { appBridge } from '../core/bridge'
 import { notifyConnectionsChanged } from '../core/connections'
 import { formatUserError } from '../core/workspaceShared'
-import { wailsRuntime } from '../core/wails-runtime'
+import { appRuntime } from '../core/app-runtime'
 import '../styles/hostkey-prompt.css'
 
 type HostKeyPrompt = { id: string; host: string; port: number; key_type: string; fingerprint: string }
@@ -22,7 +22,7 @@ export function HostKeyPromptModal() {
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    const runtime = wailsRuntime()
+    const runtime = appRuntime()
     const off = runtime?.EventsOn?.('remote:host-key', (payload) => {
       const record = (payload || {}) as Record<string, unknown>
       const id = String(record.id || '')
@@ -40,7 +40,7 @@ export function HostKeyPromptModal() {
     // Backfill: la tarjeta pudo llegar con la app recién iniciada o durante
     // un parpadeo del suscriptor. PendingRemoteHostKey dice si queda alguna.
     let alive = true
-    void PendingRemoteHostKey()
+    void appBridge<{ PendingRemoteHostKey?: () => Promise<HostKeyPrompt | null> }>().PendingRemoteHostKey?.()
       .then((pending) => {
         if (!alive || !pending?.id) return
         setPrompt((current) => current ?? {
@@ -67,7 +67,8 @@ export function HostKeyPromptModal() {
     // retiraba antes de llamar y el error se engullía: si el bridge fallaba,
     // la tarjeta desaparecía sin aviso y el waiter del backend seguía vivo
     // hasta su timeout de cinco minutos a ciegas. Si falla, vuelve y avisa.
-    void ResolveRemoteHostKey(current.id, trust)
+    void appBridge<{ ResolveRemoteHostKey?: (id: string, trust: boolean) => Promise<void> }>()
+      .ResolveRemoteHostKey?.(current.id, trust)
       .then(() => {
         setPrompt(null)
         // Confiar cambia el known_hosts: los indicadores del lateral se

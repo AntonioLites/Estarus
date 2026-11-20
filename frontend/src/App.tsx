@@ -63,7 +63,7 @@ import { APP_VERSION } from './core/version'
 import { canAccessPage } from './core/pageAccess'
 import { appBridge as wailsApp } from './core/bridge'
 import ChatLogsView from './views/ChatLogsView'
-import { wailsRuntime } from './core/wails-runtime'
+import { appRuntime } from './core/app-runtime'
 import type { PlanProposal } from './components/PlanApprovalModal'
 import type { TodoItem } from './views/NewWorkspace'
 
@@ -715,7 +715,6 @@ function GlanceTopbar({
     <div
       ref={pillRef}
       className={`glance-pill ${glanceDockDrag ? 'dock-movable' : ''} ${dragging ? 'dragging' : ''} ${pillTight ? 'is-tight' : ''}`}
-      data-wails-no-drag
       onPointerDown={beginPillDrag}
       style={dragging && dragPos ? {
         position: 'fixed',
@@ -842,7 +841,7 @@ function GlanceTopbar({
             brand={chromeBrand}
             generating={generating}
           />
-          <header className={`glance-topbar glance-pill-bar glance-dock-${glanceDock}`} data-wails-no-drag>
+          <header className={`glance-topbar glance-pill-bar glance-dock-${glanceDock}`}>
             {pill}
           </header>
         </>
@@ -1089,7 +1088,7 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    const runtime = wailsRuntime()
+    const runtime = appRuntime()
     const offStart = runtime?.EventsOn?.('cowork:turn-start', (payload) => {
       setCoworkBusy(true)
       // Mapa POR SESIÓN para los puntos azules del sidebar: cada chat marca

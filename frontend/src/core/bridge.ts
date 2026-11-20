@@ -66,6 +66,7 @@ const COMMAND_PARAMS: Record<string, readonly string[]> = {
   GitProjectPull: ['projectID'],
   GitProjectPush: ['projectID', 'message'],
   ImportGitHubProject: ['repoURL', 'targetDir'],
+  ActivateControl: ['key'],
 }
 
 /**

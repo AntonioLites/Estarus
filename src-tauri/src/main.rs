@@ -1,12 +1,23 @@
 //! `src-tauri` — la ventana, la bandeja y'l cristal (paridá de `main.go`).
-//! F0: esquema mínimo que compila; los comandos del service anúdense en F8.
+//! F0: esquema mínimo que compila. F8: los comandos del service. F9:
+//! cerrar-a-bandeja, instancia única que despierta la ventana, cristal
+//! (Acrylic solo con backdrop del sistema) y la bandeja con icono y clic.
 
 mod commands;
 
 use commands::AppState;
 use std::sync::Mutex;
+use tauri::Manager;
 use tauri::WebviewUrl;
 use tauri::WebviewWindowBuilder;
+
+/// `amuesaVentana`: despierta, restaura y enfoca (la bandeja y la segunda
+/// instancia la usan).
+fn mostrar_ventana<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    let _ = window.show();
+    let _ = window.unminimize();
+    let _ = window.set_focus();
+}
 
 fn main() {
     let state = AppState {
@@ -90,6 +101,7 @@ fn main() {
             commands::add_remote_host,
             commands::remove_remote_host,
             commands::resolve_remote_host_key,
+            commands::pending_remote_host_key,
             commands::set_remote_ai_access,
             commands::set_session_remote_target,
             commands::clear_session_remote_target,
@@ -108,34 +120,94 @@ fn main() {
             commands::set_github_ai_access,
             commands::list_github_repos,
             commands::get_centralita_state,
+            commands::activate_control,
             commands::get_projects,
             commands::git_project_pull,
             commands::git_project_push,
             commands::import_github_project,
         ])
-        .plugin(tauri_plugin_single_instance::init(
-            |_app, _args, _plugins| {},
-        ));
+        // Paridad ZCode «cerrar a segundo plano»: la X esconde la ventana en
+        // vez de destruir la app (el proceso sigue en la bandeja).
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let _ = window.hide();
+                api.prevent_close();
+            }
+        })
+        // Instancia única (paridad con apps comerciales): un segundo Estarus
+        // despierta/reactiva la ventana de esta y termina.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                mostrar_ventana(&window);
+            }
+        }));
 
     builder = builder.setup(|app| {
-        let _window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-            .title("Estarus")
-            .inner_size(1480.0, 920.0)
-            .min_inner_size(1040.0, 720.0)
-            .decorations(false)
-            .transparent(true)
-            .build()?;
+        // Modo «cristal» (Ajustes → Pantalla): se decide ANTES de crear la
+        // ventana, que ye cuando el DWM aplica'l backdrop (el cambio pide
+        // reinicio). Sin soporte del sistema, opaca a propósito.
+        let glass = commands::glass_enabled();
+        let backdrop = estarus::stores::appearance::glass_backdrop_supported();
+        println!("{}", estarus::stores::appearance::glass_hint_for_log());
+        let mut builder =
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                .title("Estarus")
+                .inner_size(1480.0, 920.0)
+                .min_inner_size(1040.0, 720.0)
+                .decorations(false)
+                // El fondo oscuro del producto (RGB 9,11,18 del Go).
+                .background_color(tauri::window::Color(9, 11, 18, 255));
+        if glass && backdrop {
+            builder =
+                builder
+                    .transparent(true)
+                    .effects(tauri::utils::config::WindowEffectsConfig {
+                        effects: vec![tauri::window::Effect::Acrylic],
+                        state: None,
+                        radius: None,
+                        color: None,
+                        interactive: false,
+                    });
+        }
+        let _window = builder.build()?;
 
-        // Bandeja con menú (paridá de la bandeja de Wails v3).
+        // Bandeja con menú (paridá de la bandeja de Wails v3): Abrir, Salir y
+        // clic directo para volver.
         use tauri::menu::{Menu, MenuItem};
         use tauri::tray::TrayIconBuilder;
         let abrir = MenuItem::with_id(app, "abrir", "Abrir Estarus", true, None::<&str>)?;
         let salir = MenuItem::with_id(app, "salir", "Salir", true, None::<&str>)?;
         let menu = Menu::with_items(app, &[&abrir, &salir])?;
-        let _tray = TrayIconBuilder::with_id("estarus-tray")
-            .tooltip("Estarus sigue en segundu planu — usa'l menú pa volver o salir.")
+        let mut tray = TrayIconBuilder::with_id("estarus-tray")
+            .tooltip("Estarus sigue en segundo plano — usa el menú para volver o salir.")
             .menu(&menu)
-            .build(app)?;
+            .show_menu_on_left_click(false)
+            .on_menu_event(|app, event| match event.id().as_ref() {
+                "abrir" => {
+                    if let Some(window) = app.get_webview_window("main") {
+                        mostrar_ventana(&window);
+                    }
+                }
+                "salir" => app.exit(0),
+                _ => {}
+            })
+            .on_tray_icon_event(|tray, event| {
+                // Clic izquierdo en el icono: volver a la ventana.
+                if let tauri::tray::TrayIconEvent::Click {
+                    button: tauri::tray::MouseButton::Left,
+                    ..
+                } = event
+                {
+                    if let Some(window) = tray.app_handle().get_webview_window("main") {
+                        mostrar_ventana(&window);
+                    }
+                }
+            });
+        // El PNG de la bandeja: sin icono, la bandeja sale vacía.
+        if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png")) {
+            tray = tray.icon(icon);
+        }
+        let _tray = tray.build(app)?;
         Ok(())
     });
 

@@ -111,6 +111,23 @@ impl LocalAIStore {
         std::fs::write(&self.path, data).map_err(|e| e.to_string())
     }
 
+    /// Fija la URL del servidor de chat (la BaseURL de la Centralita que
+    /// `ActivateControl` escribe).
+    pub fn set_server_url(&self, url: &str) -> Result<(), String> {
+        let mut config = self.config.lock().unwrap();
+        config.server_url = url.trim().to_string();
+        drop(config);
+        self.save()
+    }
+
+    /// Fija la API key de la Centralita.
+    pub fn set_api_key(&self, key: &str) -> Result<(), String> {
+        let mut config = self.config.lock().unwrap();
+        config.api_key = key.trim().to_string();
+        drop(config);
+        self.save()
+    }
+
     /// `activeModelKey`.
     pub fn active_model_key(&self) -> String {
         self.config.lock().unwrap().active_model.clone()

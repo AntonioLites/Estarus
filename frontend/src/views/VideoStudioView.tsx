@@ -31,7 +31,7 @@ import {
 import { formatUserError } from '../core/workspaceShared'
 import '../styles/video-studio.css'
 import { appBridge } from '../core/bridge'
-import { wailsRuntime } from '../core/wails-runtime'
+import { appRuntime } from '../core/app-runtime'
 
 type VideoAsset = {
   id: string
@@ -109,7 +109,7 @@ function bridge(): AppBridge | undefined {
 }
 
 function runtimeBridge() {
-  return wailsRuntime()
+  return appRuntime()
 }
 
 function formatTime(value: number) {

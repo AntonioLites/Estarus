@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ActivateControl } from '../../bindings/estarus.local/core/internal/estarus/app'
+import { appBridge } from '../core/bridge'
 
 // Pantalla de activación: la única puerta para un cliente nuevo. Pega su
 // clave (la del correo de bienvenida) y Estarus configura solo el acceso a
@@ -23,7 +23,7 @@ export function ActivationGate({
     setBusy(true)
     setError('')
     try {
-      await ActivateControl(trimmed)
+      await appBridge<{ ActivateControl?: (key: string) => Promise<unknown> }>().ActivateControl?.(trimmed)
       setOkMsg('Conectado a Estarus Control. Preparando tu espacio…')
       setTimeout(onActivated, 700)
     } catch (reason) {

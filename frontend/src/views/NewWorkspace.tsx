@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { appBridge } from '../core/bridge'
-import { wailsRuntime } from '../core/wails-runtime'
+import { appRuntime } from '../core/app-runtime'
 import { readAdminPrefs } from '../core/adminPrefs'
 import {
   ArrowDown,
@@ -91,7 +91,6 @@ import {
 import { normalizeLegacyPage } from '../core/legacyPages'
 import { AgentLiveView, pushLiveCapture, type LiveCapture } from '../components/AgentLiveView'
 import { ActivationGate } from '../components/ActivationGate'
-import { GetCentralitaState } from '../../bindings/estarus.local/core/internal/estarus/app'
 import '../styles/new-workspace.css'
 
 // Herramientas web del modo «Chat» cuando «Buscar en internet» está activado:
@@ -576,7 +575,8 @@ export default function NewWorkspace({
 
   useEffect(() => {
     let alive = true
-    GetCentralitaState()
+    appBridge<{ GetCentralitaState?: () => Promise<{ configured?: boolean }> }>()
+      .GetCentralitaState?.()
       .then((state) => {
         if (alive) setControlConfigured(Boolean(state?.configured))
       })
@@ -997,7 +997,7 @@ export default function NewWorkspace({
   }
 
   useEffect(() => {
-    const runtime = wailsRuntime()
+    const runtime = appRuntime()
     if (!runtime?.EventsOn) return
     const acceptsPayload = (payload?: { session_id?: string; turn_id?: string }) => (
       acceptsTurnEvent(payload, sessionIdRef.current || '', expectedTurnRef.current)
@@ -1502,7 +1502,7 @@ export default function NewWorkspace({
     // Progreso de la preparación del modelo (descarga ~148 MB) para el dictado.
     // Es un evento global del puente (sin session_id), así que escucha aparte
     // del filtro de turnos del chat.
-    const runtime = wailsRuntime()
+    const runtime = appRuntime()
     if (!runtime?.EventsOn) return
     const off = runtime.EventsOn('video:transcription', (payload) => {
       const stage = String((payload as { stage?: string })?.stage || '')
