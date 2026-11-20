@@ -170,7 +170,6 @@ fn main() {
                     });
         }
         let _window = builder.build()?;
-
         // Bandeja con menú (paridá de la bandeja de Wails v3): Abrir, Salir y
         // clic directo para volver.
         use tauri::menu::{Menu, MenuItem};

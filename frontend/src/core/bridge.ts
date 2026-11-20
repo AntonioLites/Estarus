@@ -8,7 +8,11 @@
 import { invoke } from '@tauri-apps/api/core'
 
 function camelToSnake(s: string): string {
-  return s.replace(/([A-Z])/g, (_, c) => '_' + c.toLowerCase())
+  // La primera mayúscula NO lleva separador (GetCentralitaState →
+  // get_centralita_state, sin el _ inicial que rompía cada invoke).
+  return s
+    .replace(/([A-Z])/g, (_, c) => '_' + c.toLowerCase())
+    .replace(/^_/, '')
 }
 
 /**
