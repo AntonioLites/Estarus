@@ -50,6 +50,31 @@ pub const AGENT_TURN_TIMEOUT_MS: u64 = 0;
 /// `chatCompletionRoundTimeout`: 10 min por petición (el proxy de LocalStudio).
 pub const CHAT_COMPLETION_ROUND_TIMEOUT_MS: u64 = 600_000;
 
+/// `normalizeIncomingToolCalls`: nombre pelado (vacíos fuera), ID sintético,
+/// tipo «function», nombre normalizado, args `{}` y re-indexado.
+pub fn normalize_incoming_tool_calls(calls: Vec<ChatToolCall>) -> Vec<ChatToolCall> {
+    let mut out = Vec::with_capacity(calls.len());
+    for (index, mut call) in calls.into_iter().enumerate() {
+        let name = call.function.name.trim().to_string();
+        if name.is_empty() {
+            continue;
+        }
+        if call.id.trim().is_empty() {
+            call.id = estarus_rules::tool_parse::new_tool_call_id(index as i32);
+        }
+        if call.call_type.trim().is_empty() {
+            call.call_type = "function".to_string();
+        }
+        call.function.name = normalize_native_tool_name(&name);
+        if call.function.arguments.trim().is_empty() {
+            call.function.arguments = "{}".to_string();
+        }
+        call.index = index as i32;
+        out.push(call);
+    }
+    out
+}
+
 /// `toolBatchTruncated`: solo `finish_reason=length` rechaza el lote entero;
 /// y si el proveedor omitió el motivo pero hay JSON de escritura incompleto.
 pub fn tool_batch_truncated(finish_reason: &str, calls: &[ChatToolCall]) -> bool {

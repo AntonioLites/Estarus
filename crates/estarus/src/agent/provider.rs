@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use estarus_rules::chat_result::ChatResult;
-use estarus_rules::types_chat::{ChatMessage, ChatToolCall, ChatToolCallFunction, ChatToolsResult};
+use estarus_rules::types_chat::{ChatMessage, ChatToolsResult};
 
 use super::provider_adapter::ProviderAdapter;
 use super::turn_context::TurnContext;
@@ -122,36 +122,6 @@ fn map_transport_error(msg: &str) -> HttpError {
     HttpError::Dial(msg.to_string())
 }
 
-/// El estado del stream de tool-calls del wire chat-completions (el
-/// `roundLiveEngine.FeedToolCall` del Go): id/nombre de la primera firma,
-/// arguments concatenados por index.
-#[derive(Default)]
-pub struct ToolsStreamState {
-    pub calls: Vec<ChatToolCall>,
-}
-
-impl ToolsStreamState {
-    /// `FeedToolCall`.
-    pub fn feed(&mut self, index: usize, id: &str, name: &str, args_delta: &str) {
-        while self.calls.len() <= index {
-            self.calls.push(ChatToolCall {
-                id: String::new(),
-                call_type: "function".to_string(),
-                index: self.calls.len() as i32,
-                function: ChatToolCallFunction::default(),
-            });
-        }
-        let call = &mut self.calls[index];
-        if call.id.is_empty() && !id.is_empty() {
-            call.id = id.to_string();
-        }
-        if call.function.name.is_empty() && !name.is_empty() {
-            call.function.name = name.to_string();
-        }
-        call.function.arguments.push_str(args_delta);
-    }
-}
-
 /// El proveedor chat-completions (el `activeAgentProvider` de la vía
 /// OpenAI-compatible de Go). El modelo que viaja al wire lo pasa el caller en
 /// cada llamada (`sendModel` resuelto por el orquestador).
@@ -254,12 +224,11 @@ impl CompletionsProvider {
         if !(200..300).contains(&response.status) {
             return Err(Self::error_from_response(response));
         }
-        let mut content = String::new();
-        let mut reasoning = String::new();
+        let mut engine = super::round_engine::RoundLiveEngine::new(ctx, false);
+        engine.begin();
         let mut usage_prompt = 0;
         let mut usage_completion = 0;
-        let mut cancel_requested = false;
-        self.read_sse(response, &cancelled_flag, |chunk| {
+        let read = self.read_sse(response, &cancelled_flag, |chunk| {
             if chunk.has_usage {
                 if chunk.usage_completion_tokens > 0 {
                     usage_completion = chunk.usage_completion_tokens;
@@ -268,16 +237,27 @@ impl CompletionsProvider {
                     usage_prompt = chunk.usage_prompt_tokens;
                 }
             }
-            reasoning.push_str(&chunk.reasoning_delta);
-            content.push_str(&chunk.content_delta);
-            cancel_requested = cancelled_flag.load(Ordering::SeqCst);
-            false
-        })?;
-        if cancel_requested {
+            engine.note_activity();
+            // El fusible anti-repetición corta la lectura (paridad del Go).
+            engine.feed_reasoning(&chunk.reasoning_delta)
+                || engine.feed_content(&chunk.content_delta)
+        });
+        if read.is_ok() {
+            engine.finish_stream();
+        }
+        engine.stop();
+        read?;
+        if cancelled_flag.load(Ordering::SeqCst) {
             return Err("generación detenida".to_string());
         }
-        let mut result = estarus_rules::chat_result::finalize_assistant_text(&content, &reasoning);
+        let mut result = estarus_rules::chat_result::finalize_assistant_text(
+            engine.raw_content(),
+            engine.raw_reasoning(),
+        );
         result = wires::strip_reasoning_if_disabled(result, self.reasoning_enabled);
+        if engine.safety_tripped() && result.content.is_empty() && result.reasoning.is_empty() {
+            result.reasoning = "Generación repetitiva detenida por seguridad.".to_string();
+        }
         if result.content.is_empty() && result.reasoning.is_empty() {
             // Recaída al batch (Centralita): `emitSyntheticStreamReplay` del Go.
             let payload_batch = wires::build_chat_completions_payload(
@@ -392,14 +372,15 @@ impl CompletionsProvider {
         if !(200..300).contains(&response.status) {
             return Err(Self::error_from_response(response));
         }
-        let mut content = String::new();
-        let mut reasoning = String::new();
-        let mut finish_reason = String::new();
+        // El motor de ronda en vivo: acumula la ronda Y pinta (deltas razonados,
+        // heartbeat, tok/s, preview de escritura, fusibles). Paridad de
+        // chatCompletionToolsStream del Go.
+        let mut engine = super::round_engine::RoundLiveEngine::new(ctx, !tools.is_empty());
+        engine.begin();
         let mut usage_prompt = 0;
         let mut usage_completion = 0;
-        let mut tools_state = ToolsStreamState::default();
-        let mut cancel_requested = false;
-        self.read_sse(response, &cancelled_flag, |chunk| {
+        let mut wire_finish = String::new();
+        let read = self.read_sse(response, &cancelled_flag, |chunk| {
             if chunk.has_usage {
                 if chunk.usage_completion_tokens > 0 {
                     usage_completion = chunk.usage_completion_tokens;
@@ -409,26 +390,83 @@ impl CompletionsProvider {
                 }
             }
             if !chunk.finish_reason.is_empty() {
-                finish_reason = chunk.finish_reason.clone();
+                engine.note_wire_finish(&chunk.finish_reason);
+                wire_finish = chunk.finish_reason.clone();
             }
-            reasoning.push_str(&chunk.reasoning_delta);
-            content.push_str(&chunk.content_delta);
+            engine.note_activity();
+            if engine.feed_reasoning(&chunk.reasoning_delta) {
+                return true;
+            }
+            if engine.feed_content(&chunk.content_delta) {
+                return true;
+            }
             for tc in &chunk.tool_calls {
-                tools_state.feed(tc.index, &tc.id, &tc.name, &tc.arguments_delta);
+                engine.feed_tool_call(tc.index, &tc.id, &tc.name, &tc.arguments_delta);
             }
-            cancel_requested = cancelled_flag.load(Ordering::SeqCst);
+            if engine.cut_cot_if_due() {
+                return true;
+            }
             false
-        })?;
-        if cancel_requested {
+        });
+        if read.is_ok() {
+            engine.finish_stream();
+        }
+        engine.stop();
+        read?;
+        if cancelled_flag.load(Ordering::SeqCst) {
             return Err("generación detenida".to_string());
         }
-        let final_res = estarus_rules::chat_result::finalize_assistant_text(&content, &reasoning);
-        let final_res = wires::strip_reasoning_if_disabled(final_res, self.reasoning_enabled);
+        let (safe_content, _) =
+            estarus_rules::chat_result::strip_repetition_tail(engine.raw_content());
+        let (safe_reasoning, _) =
+            estarus_rules::chat_result::strip_repetition_tail(engine.raw_reasoning());
+        let final_res =
+            estarus_rules::chat_result::finalize_assistant_text(&safe_content, &safe_reasoning);
+        let mut final_res = wires::strip_reasoning_if_disabled(final_res, self.reasoning_enabled);
+        let raw_reasoning = safe_reasoning.trim().to_string();
+        if !raw_reasoning.is_empty() {
+            final_res.reasoning = estarus_rules::chat_result::strip_think_tags(&raw_reasoning);
+        }
+        final_res.content =
+            estarus_rules::chat_result::sanitize_user_facing_assistant_text(&final_res.content);
+        if engine.safety_tripped() && final_res.content.is_empty() && final_res.reasoning.is_empty()
+        {
+            final_res.reasoning = "Generación repetitiva detenida por seguridad.".to_string();
+        }
+        let mut calls = super::harness::normalize_incoming_tool_calls(engine.tool_calls());
+        if calls.is_empty() {
+            calls = estarus_rules::tool_parse::parse_tool_calls_from_content(&final_res.content);
+            if calls.is_empty() && !final_res.reasoning.is_empty() {
+                calls =
+                    estarus_rules::tool_parse::parse_tool_calls_from_content(&final_res.reasoning);
+            }
+        }
+        if final_res.content.is_empty() && final_res.reasoning.is_empty() && calls.is_empty() {
+            return Err("El motor devolvió una respuesta vacía.".to_string());
+        }
+        // La prosa visible se resincroniza a la UI aunque vengan llamadas.
+        let visible = estarus_rules::chat_spacing::repair_assistant_spacing(
+            estarus_rules::tool_parse::strip_tool_calls_from_content(&final_res.content).trim(),
+        );
+        if calls.is_empty() && !visible.is_empty() {
+            super::turn_context::emit_turn_event(
+                ctx,
+                "ai:chat-done",
+                serde_json::json!({"content": visible, "reasoning": ""}),
+            );
+        }
+        let finish_reason = if engine.finish_reason().is_empty() {
+            wire_finish
+        } else {
+            engine.finish_reason().to_string()
+        };
         let mut out = ChatToolsResult {
             content: final_res.content,
             reasoning: final_res.reasoning,
-            tool_calls: tools_state.calls,
+            tool_calls: calls,
             finish_reason,
+            streamed_write_preview: engine.preview_started(),
+            generated_runes: engine.generated_runes() as i32,
             prompt_tokens: usage_prompt,
             completion_tokens: usage_completion,
             ..Default::default()
