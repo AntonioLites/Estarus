@@ -1,10 +1,10 @@
 # HANDOFF — Estarus (línea Rust)
 
-Fecha: 19/11/2026 · Versión: **0.2.0** (paridad con la 0.1.173 de la línea Go) · Gates en verde.
-Última sesión: 19/11/2026 — F5 terminado, F6 casi, F7 terminado, F8 a falta de Tauri bindings.
-Estado numérico: **763 tests workspace** (396 estarus + 314 rules + 5 runtime + resto),
-`cargo fmt --check` / `clippy --all-targets -D warnings` / `tsc` / `vitest 396/396` en verde.
-Deps añadidas: `windows-sys 0.52` (Win32), `png 0.17` (capturas), `boa_engine 0.20` (run_code), `ureq 2` (HTTP).
+Fecha: 20/11/2026 · Versión: **0.2.0** (paridad con la 0.1.173 de la línea Go) · Gates en verde.
+Última sesión: 20/11/2026 — F5 terminado, F6 casi, F7 terminado, F8-IVd cerrado (sandbox real + UIA + puente + kit completo); queda F8-III (bindings) y F9-F12.
+Estado numérico: **749 tests lib workspace** (430 estarus + 314 rules + 5 runtime) + vitest 396/396,
+`cargo fmt --check` / `clippy --all-targets -D warnings` / `tsc` / `vitest` en verde.
+Deps añadidas: `windows-sys 0.52` (Win32), `png 0.17` (capturas), `boa_engine 0.20` (run_code), `ureq 2` (HTTP), `@tauri-apps/api@^2` (bridge.ts).
 
 ## Qué es esto
 
@@ -50,7 +50,7 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 | F5 | Agente (turn, frenos, compact, plan, tools, parallel, salvage, journal) | ✅ (19/11) — lazo completo e2e con provider scriptado, 10 baterías de frenos |
 | F6 | Wires (OpenAI/Anthropic, web_search, hub) | 🔶 F6a-F6e-2 ✅ (19/11); queda F6f: motor de ronda conectado al proveedor (con F8-II) |
 | F7 | Computer use + SSH (`windows-sys`, ssh_config, Tailscale) | 🔶 F7a shell real ✅, F7b computer use declarativo ✅, F7c-1 clima ✅, F7c-2 Win32 ✅ (19/11); queda sandbox real + UIA (con F8) |
-| F8 | Service App + bindings (`#[tauri::command]`, `bridge.ts` con `invoke`) | 🔶 F8-I despacho ✅, F8-II run_agent_turn ✅, F8-III hooks/breaker ✅, F8-IVa CU ✅, F8-IVb Tauri/bridge ✅, F8-IVc run_code ✅ (19/11); queda F8-IVd: sandbox real + UIA + puente SSH/GitHub + más bindings |
+| F8 | Service App + bindings (`#[tauri::command]`, `bridge.ts` con `invoke`) | 🔶 F8-I despacho ✅, F8-II run_agent_turn ✅, F8-III hooks/breaker ✅, F8-IVa CU ✅, F8-IVb Tauri/bridge ✅, F8-IVc run_code ✅, F8-IVd (3 parciales: sandbox real + UIA + puente SSH/GitHub + kit completo) ✅ (20/11); queda F8-III: más bindings + bridge.ts |
 | F9 | Ventana/bandeja/cristal multiplataforma (Win/macOS/Linux) | ⬜ (semilla) |
 | F10 | CI + publicación (manifest firmado, seis sitios) | ⬜ |
 | F11 | Validación e2e (build, riel/pestañas 900px, interruptores) | ⬜ |
@@ -419,6 +419,29 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
     'static y pueden capturar Arc'd data), `RecycleBinFn` sin lifetime (Arc
     en vez de referencia), `open_path_exec_default` como fn libre. Sin estos
     refactors, los closures del run_agent_turn no podían ser 'static.
+  - **F8-IVd (3 parciales, 20/11):** el `exec_native_tool_core` completo con
+    el orden del Go. Parcial 1: sandbox real ← `sandbox_windows.go`
+    (CreateRestrictedToken + Integridad Baja, icacls, env-redirection; 5 tests).
+    Parcial 2: UIA ← `computer_use_uia.go` (get_app_state/press_element/
+    set_element_value/scroll_element por la API plana; 5 tests). Parcial 3:
+    el `_ =>` del switch con las armas que faltaban ← `agent_native_tools.go` +
+    `agent_tools_kit.go` + `remote_ssh.go`: `run_code` como PRIMER caso (cierre
+    recursivo del PtcDispatchFn), `read_skill` tras web_fetch (catálogo + freno
+    directivo), las 6 git (token GitHub), subagente (lazo ≤20 sobre el proveedor
+    `Arc<Mutex<dyn ProviderAdapter + Send>>` de `DispatchParams`, system por
+    perfil, filtro `tool_is_mutating` con edits_disabled, truncate 6000),
+    todo_write/todo_read (☐/☑ + sqlite del CoworkStore + `ai:todo`),
+    task_start (gate de shell, jaula con `ensure_workspace_low_label` ya
+    `pub(crate)`, logs `%TEMP%\Estarus-tasks`, seq `task_%d`, hilo de espera) +
+    task_stop/task_output (tail 60 líneas), ask_user (evento `ai:ask-question` +
+    red de 30 min con el texto exacto del Go), las 15 de computer use con el
+    gate maestro, y el default puente → plugins → `mcp_*` → «herramienta no
+    disponible». El puente lee del disco (`bridge_context_from_disk`: hosts con
+    ai_access + cuenta GitHub activa) y el runner ssh real usa el binario `ssh`
+    con BatchMode, `-p`/`-i`, timeout de 90 s y retry único (paridad de
+    `runRemoteCommandFromCtx`). 14 tests nuevos → **430 tests en estarus**
+    (749 lib en el workspace). `@tauri-apps/api@^2` como devDep del frontend
+    (el import del bridge.ts de F8-IVb no resolvía sin ella).
 - **Guion F5 restante (tras 5f):**
   *Portado ya (además del lote de la mañana):* `parallel` (tabla de
   concurrencia + lote con hilos prestados), `approval` (gate por sesión R37,
@@ -482,17 +505,12 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 
 1. Lleer esti HANDOFF (la historia de fase va arriba→abajo; el guion de la fase en curso
    está en «Guion F5 restante» / «F6 (19/11) — EN CURSO») y `docs/INDICE.md`.
-2. **Siguiente paso concreto: F8-IVd** — el sandbox real (`sandbox_windows.go`,
-   555 lln.: CreateRestrictedToken + SetTokenInformation Integridad Baja),
-   la UIA (`computer_use_uia.go`, 759 lln. de COM), los despachos del puente
-   SSH/GitHub (`remote_ssh.go` + `remote_workshop.go`), y el `run_code`
-   executor ya está en `ptc_exec.rs` con boa_engine.
-3. Después **F8-III** — más bindings `#[tauri::command]` para el frontend
-   (cowork sessions, model management, knowledge, projects, plugins, etc.)
-   y la actualización de `bridge.ts` para cubrir todos los interfaces.
-4. Luego **F9** — ventana/bandeja/cristal multiplataforma.
-5. **F10** — CI/publicación, **F11** — validación e2e, **F12** — tag v0.2.0.
-5. Gates → commit → línea en la historia de fase.
+2. **Siguiente paso concreto: F8-III** — más bindings `#[tauri::command]` para
+   el frontend (cowork sessions, model management, knowledge, projects,
+   plugins, etc.) y la actualización de `bridge.ts` para cubrir todos los
+   interfaces. El `run_code` executor ya está en `ptc_exec.rs` con boa_engine,
+   y el kit de herramientas del `exec_native_tool_core` está completo
+   (F8-IVd parcial 3).
 6. **Convención de commits:** `F<N> (parcial <x>): <qué> ← <ficheros Go> (<detalles>; <N> tests)`.
 
 ## Dónde está el código (mapa rápido del agente)
