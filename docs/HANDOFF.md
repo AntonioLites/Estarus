@@ -2,7 +2,7 @@
 
 Fecha: 20/11/2026 · Versión: **0.2.0** (paridad con la 0.1.173 de la línea Go) · Gates en verde.
 Última sesión: 20/11/2026 — F5-F10 cerrados y **F11 cerrado** (build e2e + validación visual del riel/pestañas/interruptores a 900px + el bug crítico del bridge encontrado y arreglado); queda F12.
-Estado numérico: **776 tests lib workspace** (457 estarus + 314 rules + 5 runtime) + vitest 396/396,
+Estado numérico: **791 tests lib workspace** (469 estarus + 314 rules + 5 runtime + 3 sign-manifest) + vitest 396/396,
 `cargo fmt --check` / `clippy --all-targets -D warnings` / `tsc` / `vitest` en verde.
 Deps añadidas: `windows-sys 0.52` (Win32), `png 0.17` (capturas), `boa_engine 0.20` (run_code), `ureq 2` (HTTP), `@tauri-apps/api@^2` (bridge.ts).
 
@@ -60,13 +60,16 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 | F3 | Stores (config, sessions, journal, knowledge, projects…) | ✅ (17/11/2026) |
 | F4 | Infra + updates (ed25519 con el mismo payload) | ✅ (17/11/2026) |
 | F5 | Agente (turn, frenos, compact, plan, tools, parallel, salvage, journal) | ✅ (19/11) — lazo completo e2e con provider scriptado, 10 baterías de frenos |
-| F6 | Wires (OpenAI/Anthropic, web_search, hub) | 🔶 F6a-F6e-2 ✅ (19/11); queda F6f: motor de ronda conectado al proveedor (con F8-II) |
+| F6 | Wires (OpenAI/Anthropic, web_search, hub) | ✅ (20/11) — F6f cerrado: RoundLiveEngine alimenta las dos vías SSE del proveedor (deltas/heartbeat/tok-s/preview/fusibles) |
 | F7 | Computer use + SSH (`windows-sys`, ssh_config, Tailscale) | ✅ (19-20/11) — sandbox real y UIA cerrados con F8-IVd (parciales 1-2) |
 | F8 | Service App + bindings (`#[tauri::command]`, `bridge.ts` con `invoke`) | 🔶 F8-I despacho ✅, F8-II run_agent_turn ✅, F8-III hooks/breaker ✅, F8-IVa CU ✅, F8-IVb Tauri/bridge ✅, F8-IVc run_code ✅, F8-IVd (3 parciales) ✅, F8-III bindings (3 parciales: bridge UI + workspace/hooks + conexiones) ✅ (20/11); quedan las vistas de motor local (ModelHubPanel), Centralita plane y cowork CRUD |
 | F9 | Ventana/bandeja/cristal multiplataforma (Win/macOS/Linux) | ✅ (20/11) — cerrar-a-bandeja, instancia única, tray con icono/clic, Acrylic con soporte de build, frontend sin Wails |
 | F10 | CI + publicación (manifest firmado, seis sitios) | 🔶 CI (5 puertas) ✅, sign-manifest Rust ✅, check-versions ✅ (20/11); queda el pipeline de publicación con el build de producto (F12) |
 | F11 | Validación e2e (build, riel/pestañas 900px, interruptores) | ✅ (20/11) — release con dist embebido arranca, riel/pestañas/interruptores renderizan (900px compacto OK) y el bridge responde; el e2e encontró y arregló el `_` inicial de camelToSnake |
-| F12 | Cierre: tag `v0.2.0`, historial, nota en el HANDOFF Go | ⬜ |
+| F12 | Cierre: tag `v0.2.0`, historial, nota en el HANDOFF Go | ✅ (20/11) |
+| F13 | El chat: CRUD de sesiones del cowork + send/resume con `startCoworkTurn` | ✅ (20/11) — cowork_turn.rs + chat_context.rs (system prompt de chat con addenda por familia) |
+| F14 | Vistas: monitor/usage/plugins/biblioteca/automatizaciones/empleo | ✅ (20/11) — telemetry.rs (RAM/GPU), stores completos; leads con superficie honesta hasta su fase |
+| F15 | Pipeline de publicación | ✅ (20/11) — build-release.ps1 + publish-release.ps1 (manifest firmado con sign-manifest; NSIS con tauri-cli) |
 
 ## Historia de la fase
 
@@ -545,12 +548,15 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 
 1. Lleer esti HANDOFF (la historia de fase va arriba→abajo; el guion de la fase en curso
    está en «Guion F5 restante» / «F6 (19/11) — EN CURSO») y `docs/INDICE.md`.
-2. **F12 hecho (20/11/2026):** tag `v0.2.0` puesto, bloque de cierre en este
-   HANDOFF y nota en el HANDOFF de la línea Go. **Abierto:** el pipeline de
-   publicación del canal (instalador NSIS/MSI + `update-manifest.json` firmado
-   con `tooling/sign-manifest` + subida a `AntonioLites/Estarus-releases`) y
-   las vistas de motor local/Centralita plane/monitor/CRUD cowork, cada una
-   con su fase cuando toque. Origen de — tag `v0.2.0`, revisión del
+2. **Queda abierto (producto nuevo, no deuda del port):**
+   - **Motor local** (ModelHubPanel): la descarga del runtime llama.cpp y el
+     subprocess de chat — el binding ya devuelve estado honesto.
+   - **Centralita plane** (GetCentralitaPlane/seats): el lado servidor.
+   - **Leads / Video**: subsistemas con worker propio (bindings honestos ya).
+   - **Instalador NSIS**: `cargo install tauri-cli --locked` y el
+     build-release.ps1 genera `release\stable\Estarus-Setup.exe`.
+   - Publish del canal: `tooling/scripts/publish-release.ps1` con la clave del
+     canal generada (`cargo run -p sign-manifest -- -generate ...`). — tag `v0.2.0`, revisión del
    historial y nota en el HANDOFF de la línea Go. El pipeline de publicación
    del canal (instalador NSIS + manifest firmado con `tooling/sign-manifest`
    + subida) queda para cuando se decida el repositorio de releases.
