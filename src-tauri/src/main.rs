@@ -5,7 +5,6 @@ mod commands;
 
 use commands::AppState;
 use std::sync::Mutex;
-use tauri::Manager;
 use tauri::WebviewUrl;
 use tauri::WebviewWindowBuilder;
 
@@ -34,6 +33,38 @@ fn main() {
             commands::set_chat_reasoning_enabled,
             commands::get_sandbox_state,
             commands::set_sandbox_state,
+            // F8-III (parcial 1): el bridge UI
+            commands::get_entitlements,
+            commands::get_account_state,
+            commands::set_agent_workspace_root,
+            commands::is_cowork_generating,
+            commands::get_local_ai_state,
+            commands::use_centralita_provider,
+            commands::sync_spark_account,
+            commands::pending_plan_states,
+            commands::get_pending_plan,
+            commands::resolve_agent_plan_approval,
+            commands::list_session_todos,
+            commands::read_session_log,
+            commands::get_appearance,
+            commands::set_appearance_glass,
+            commands::get_edits_enabled,
+            commands::set_edits_enabled,
+            commands::get_update_status,
+            commands::check_for_updates,
+            commands::download_and_install_update,
+            commands::cancel_update_download,
+            commands::restart_estarus,
+            commands::set_ai_provider,
+            commands::use_lmstudio_model,
+            commands::load_lmstudio_model,
+            commands::ensure_estarus_ai_runtime,
+            commands::start_estarus_ai_server,
+            commands::get_agent_core_profile,
+            commands::set_agent_core_profile,
+            commands::read_media_data_url,
+            commands::open_html_preview,
+            commands::open_external_url,
         ])
         .plugin(tauri_plugin_single_instance::init(
             |_app, _args, _plugins| {},

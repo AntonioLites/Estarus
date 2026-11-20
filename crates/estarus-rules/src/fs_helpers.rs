@@ -1678,8 +1678,8 @@ mod tests {
 
     #[test]
     fn test_resolve_create_destination_en_documentos() {
-        let home = std::env::var("USERPROFILE").unwrap_or_default();
         let _guard = crate::tests_support::env_lock();
+        let home = std::env::var("USERPROFILE").unwrap_or_default();
         if home.is_empty() {
             return; // sin perfil de usuario en el entorno de pruebas
         }

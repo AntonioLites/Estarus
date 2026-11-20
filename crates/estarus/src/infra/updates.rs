@@ -191,6 +191,14 @@ impl UpdateManager {
     pub fn set_latest(&self, m: &UpdateManifest) {
         *self.latest.write().unwrap_or_else(|e| e.into_inner()) = Some(m.clone());
     }
+
+    /// Lée la última comprobación (`GetUpdateStatus` la mira).
+    pub fn latest(&self) -> Option<UpdateManifest> {
+        self.latest
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
 }
 
 /// La negrita del estáu ensin consultar el canal (`BaseStatus`).

@@ -12,6 +12,36 @@ function camelToSnake(s: string): string {
 }
 
 /**
+ * Los nombres de los parámetros de cada comando, en el orden posicional con
+ * el que el frontend llama al método del bridge. Tauri acepta claves camelCase
+ * y las casa con los parámetros snake_case de Rust. Los métodos sin argumentos
+ * no necesitan entrada.
+ */
+const COMMAND_PARAMS: Record<string, readonly string[]> = {
+  // F8-II: agente
+  SetWorkspaceRoot: ['path'],
+  SetChatReasoningEnabled: ['enabled'],
+  SetSandboxState: ['enabled'],
+  // F8-III (parcial 1): asiento, IA local, plan, todos, logs
+  SetAgentWorkspaceRoot: ['path'],
+  GetPendingPlan: ['sessionId'],
+  ResolveAgentPlanApproval: ['sessionId', 'turnId', 'approve'],
+  ListSessionTodos: ['sessionId'],
+  ReadSessionLog: ['sessionId', 'kind'],
+  SetAIProvider: ['provider'],
+  UseLMStudioModel: ['model'],
+  LoadLMStudioModel: ['model', 'contextLength'],
+  StartEstarusAIServer: ['model', 'contextLength', 'gpuLayers'],
+  SetAgentCoreProfile: ['profile'],
+  // apariencia, «Modificación», media y previews
+  SetAppearanceGlass: ['on'],
+  SetEditsEnabled: ['enabled'],
+  ReadMediaDataURL: ['path'],
+  OpenHTMLPreview: ['html', 'filename'],
+  OpenExternalURL: ['url'],
+}
+
+/**
  * Resuelve el bridge del service: un Proxy que intercepta cualquier
  * propiedad y devuelve una función que llama a `invoke`.
  *
@@ -22,6 +52,15 @@ export function appBridge<T extends object = Record<string, unknown>>(): T {
     get(_target, prop: string) {
       return async (...args: unknown[]) => {
         const command = camelToSnake(prop)
+        // Posicional: zip de los argumentos con los nombres del comando.
+        const params = COMMAND_PARAMS[prop]
+        if (params && params.length > 0 && args.length === params.length) {
+          const payload: Record<string, unknown> = {}
+          params.forEach((name, i) => {
+            payload[name] = args[i]
+          })
+          return invoke(command, payload)
+        }
         // Tauri pasa los argumentos como un objeto con los nombres de los
         // parámetros del comando. Si el frontend pasa un solo objeto, lo
         // enviamos tal cual; si pasa varios, los empaquetamos.
@@ -32,7 +71,8 @@ export function appBridge<T extends object = Record<string, unknown>>(): T {
         if (args.length === 0) {
           return invoke(command)
         }
-        // Varios argumentos posicionales: el caller debe pasar un objeto.
+        // Varios argumentos posicionales sin tabla: el caller debe pasar un
+        // objeto o añadir el método a COMMAND_PARAMS.
         return invoke(command, { args })
       }
     },

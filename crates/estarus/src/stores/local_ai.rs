@@ -138,6 +138,12 @@ impl LocalAIStore {
         self.save()
     }
 
+    /// La URL configurada sin importar el proveedor (la BaseURL de la
+    /// Centralita en el Go: `configured()` la mira).
+    pub fn server_url(&self) -> String {
+        self.config.lock().unwrap().server_url.trim().to_string()
+    }
+
     /// `activeChatServerURL`: la URL del servidor de chat del proveedor activo.
     pub fn active_chat_server_url(&self) -> String {
         let config = self.config.lock().unwrap();
@@ -180,6 +186,16 @@ impl LocalAIStore {
     /// `getHubContext`.
     pub fn hub_context(&self) -> i64 {
         self.config.lock().unwrap().hub_context
+    }
+
+    /// `getHubGPULayers`.
+    pub fn hub_gpu_layers(&self) -> i64 {
+        self.config.lock().unwrap().hub_gpu_layers
+    }
+
+    /// `gethubautogpo`.
+    pub fn hub_auto_gpu(&self) -> bool {
+        self.config.lock().unwrap().hub_auto_gpu
     }
 
     /// El modelo resuelto para enviar al wire (el `sendModel` de Go).
