@@ -1,8 +1,8 @@
 # HANDOFF — Estarus (línea Rust)
 
 Fecha: 20/11/2026 · Versión: **0.2.0** (paridad con la 0.1.173 de la línea Go) · Gates en verde.
-Última sesión: 20/11/2026 — F5 terminado, F6 casi, F7 terminado, F8-IVd cerrado y **F8-III cerrado** (3 parciales: bridge UI, workspace/instrucciones/hooks, conexiones remote/GitHub); queda F9-F12.
-Estado numérico: **773 tests lib workspace** (454 estarus + 314 rules + 5 runtime) + vitest 396/396,
+Última sesión: 20/11/2026 — F5 terminado, F7 terminado, F8-IVd + F8-III (bindings) y **F9 cerrado** (ventana/bandeja/cristal + runtime del frontend a Tauri); queda F10-F12.
+Estado numérico: **776 tests lib workspace** (457 estarus + 314 rules + 5 runtime) + vitest 396/396,
 `cargo fmt --check` / `clippy --all-targets -D warnings` / `tsc` / `vitest` en verde.
 Deps añadidas: `windows-sys 0.52` (Win32), `png 0.17` (capturas), `boa_engine 0.20` (run_code), `ureq 2` (HTTP), `@tauri-apps/api@^2` (bridge.ts).
 
@@ -51,7 +51,7 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 | F6 | Wires (OpenAI/Anthropic, web_search, hub) | 🔶 F6a-F6e-2 ✅ (19/11); queda F6f: motor de ronda conectado al proveedor (con F8-II) |
 | F7 | Computer use + SSH (`windows-sys`, ssh_config, Tailscale) | 🔶 F7a shell real ✅, F7b computer use declarativo ✅, F7c-1 clima ✅, F7c-2 Win32 ✅ (19/11); queda sandbox real + UIA (con F8) |
 | F8 | Service App + bindings (`#[tauri::command]`, `bridge.ts` con `invoke`) | 🔶 F8-I despacho ✅, F8-II run_agent_turn ✅, F8-III hooks/breaker ✅, F8-IVa CU ✅, F8-IVb Tauri/bridge ✅, F8-IVc run_code ✅, F8-IVd (3 parciales) ✅, F8-III bindings (3 parciales: bridge UI + workspace/hooks + conexiones) ✅ (20/11); quedan las vistas de motor local (ModelHubPanel), Centralita plane y cowork CRUD |
-| F9 | Ventana/bandeja/cristal multiplataforma (Win/macOS/Linux) | ⬜ (semilla) |
+| F9 | Ventana/bandeja/cristal multiplataforma (Win/macOS/Linux) | ✅ (20/11) — cerrar-a-bandeja, instancia única, tray con icono/clic, Acrylic con soporte de build, frontend sin Wails |
 | F10 | CI + publicación (manifest firmado, seis sitios) | ⬜ |
 | F11 | Validación e2e (build, riel/pestañas 900px, interruptores) | ⬜ |
 | F12 | Cierre: tag `v0.2.0`, historial, nota en el HANDOFF Go | ⬜ |
@@ -533,16 +533,16 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 
 1. Lleer esti HANDOFF (la historia de fase va arriba→abajo; el guion de la fase en curso
    está en «Guion F5 restante» / «F6 (19/11) — EN CURSO») y `docs/INDICE.md`.
-2. **Siguiente paso concreto: F9 (ventana/bandeja/cristal)** — ya hay 88
-   comandos `#[tauri::command]` registrados en `main.rs` (F8-III, 3 parciales):
-   bridge UI completo (updates/asiento/IA local/plan/todos/logs/apariencia/
-   Modificación/media/previews), workspace_view.rs (raíces/listado/cambios git),
-   remote_state.rs (equipos SSH + Tailscale + taller remoto) y github_ui.rs
-   (cuentas/PAT/repos/Centralita/proyectos git). bridge.ts lleva la tabla
-   COMMAND_PARAMS para args posicionales. Quedan sin binding las vistas de
+2. **Siguiente paso concreto: F10 (CI + publicación)** — F9 ya cerró la
+   ventana/bandeja/cristal (`stores/appearance.rs` con RtlGetVersion; main.rs
+   con cerrar-a-bandeja, instancia única que despierta, tray con icono/clic y
+   Acrylic solo con backdrop ≥ 22621) y el frontend quedó SIN Wails:
+   `app-runtime.ts` sobre `listen` de Tauri (38 suscriptores intactos),
+   WindowChrome sobre `@tauri-apps/api/window` + `data-tauri-drag-region`,
+   `ActivateControl`/`pending_remote_host_key` como comandos y fuera los
+   bindings generados + `@wailsio/runtime`. Quedan sin binding las vistas de
    motor local (ModelHubPanel: Start/Stop/Import/SetHubSettings), Centralita
-   plane, monitor (GetSystemResources), knowledge/video/plugins y el CRUD
-   cowork de NewWorkspace/ChatSessionsNav — se cubren con sus fases.
+   plane, monitor (GetSystemResources) y el CRUD cowork — con sus fases.
 6. **Convención de commits:** `F<N> (parcial <x>): <qué> ← <ficheros Go> (<detalles>; <N> tests)`.
 
 ## Dónde está el código (mapa rápido del agente)
