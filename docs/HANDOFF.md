@@ -1,8 +1,8 @@
 # HANDOFF — Estarus (línea Rust)
 
 Fecha: 20/11/2026 · Versión: **0.2.0** (paridad con la 0.1.173 de la línea Go) · Gates en verde.
-Última sesión: 20/11/2026 — F5 terminado, F6 casi, F7 terminado, F8-IVd cerrado (sandbox real + UIA + puente + kit completo); queda F8-III (bindings) y F9-F12.
-Estado numérico: **749 tests lib workspace** (430 estarus + 314 rules + 5 runtime) + vitest 396/396,
+Última sesión: 20/11/2026 — F5 terminado, F6 casi, F7 terminado, F8-IVd cerrado y **F8-III cerrado** (3 parciales: bridge UI, workspace/instrucciones/hooks, conexiones remote/GitHub); queda F9-F12.
+Estado numérico: **773 tests lib workspace** (454 estarus + 314 rules + 5 runtime) + vitest 396/396,
 `cargo fmt --check` / `clippy --all-targets -D warnings` / `tsc` / `vitest` en verde.
 Deps añadidas: `windows-sys 0.52` (Win32), `png 0.17` (capturas), `boa_engine 0.20` (run_code), `ureq 2` (HTTP), `@tauri-apps/api@^2` (bridge.ts).
 
@@ -50,7 +50,7 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 | F5 | Agente (turn, frenos, compact, plan, tools, parallel, salvage, journal) | ✅ (19/11) — lazo completo e2e con provider scriptado, 10 baterías de frenos |
 | F6 | Wires (OpenAI/Anthropic, web_search, hub) | 🔶 F6a-F6e-2 ✅ (19/11); queda F6f: motor de ronda conectado al proveedor (con F8-II) |
 | F7 | Computer use + SSH (`windows-sys`, ssh_config, Tailscale) | 🔶 F7a shell real ✅, F7b computer use declarativo ✅, F7c-1 clima ✅, F7c-2 Win32 ✅ (19/11); queda sandbox real + UIA (con F8) |
-| F8 | Service App + bindings (`#[tauri::command]`, `bridge.ts` con `invoke`) | 🔶 F8-I despacho ✅, F8-II run_agent_turn ✅, F8-III hooks/breaker ✅, F8-IVa CU ✅, F8-IVb Tauri/bridge ✅, F8-IVc run_code ✅, F8-IVd (3 parciales: sandbox real + UIA + puente SSH/GitHub + kit completo) ✅ (20/11); queda F8-III: más bindings + bridge.ts |
+| F8 | Service App + bindings (`#[tauri::command]`, `bridge.ts` con `invoke`) | 🔶 F8-I despacho ✅, F8-II run_agent_turn ✅, F8-III hooks/breaker ✅, F8-IVa CU ✅, F8-IVb Tauri/bridge ✅, F8-IVc run_code ✅, F8-IVd (3 parciales) ✅, F8-III bindings (3 parciales: bridge UI + workspace/hooks + conexiones) ✅ (20/11); quedan las vistas de motor local (ModelHubPanel), Centralita plane y cowork CRUD |
 | F9 | Ventana/bandeja/cristal multiplataforma (Win/macOS/Linux) | ⬜ (semilla) |
 | F10 | CI + publicación (manifest firmado, seis sitios) | ⬜ |
 | F11 | Validación e2e (build, riel/pestañas 900px, interruptores) | ⬜ |
@@ -442,6 +442,34 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
     `runRemoteCommandFromCtx`). 14 tests nuevos → **430 tests en estarus**
     (749 lib en el workspace). `@tauri-apps/api@^2` como devDep del frontend
     (el import del bridge.ts de F8-IVb no resolvía sin ella).
+  - **F8-III bindings (3 parciales, 20/11):** el bridge UI del frontend.
+    Parcial 1: asiento/updates/IA local/plan/media ← `pure_bridge.go` +
+    `appearance.go` + `chat_edits.go` + `media_files.go` +
+    `product/preview_live.go`: get_entitlements/get_account_state (rol admin +
+    ModuleStore), updates check/status/download/cancel/restart con
+    `UpdateManager` estático (`latest()` getter nuevo), get_local_ai_state /
+    use_centralita / sync_spark (server_url getter nuevo), picker
+    provider/modelos/perfil-core (`resolve_core_profile`), plan
+    pending/resolve con `PlanApprovalGate` estático + `GenerGuard`
+    (`IsCoworkGenerating`), todos/session-log, apariencia glass
+    (appearance.json), «Modificación» (chat_edits.txt), media data-URL 12 MiB
+    con sniff de magic bytes y HTML preview 1 MiB en `%TEMP%\Estarus-preview`.
+    Además: fix del bug de F8-II (`State<AppState>` → `State<Mutex<AppState>>`,
+    pánico en runtime al invocar) y `bridge.ts` con tabla `COMMAND_PARAMS`
+    para args posicionales. Parcial 2: `workspace_view.rs` NUEVO
+    (ListWorkspaceRoots/ListWorkspaceDir/GetWorkspaceChanges completos con
+    numstat, diffs HEAD a 6000 runes y preview sintético de untracked; 9
+    tests) + `app_undo_store()` estático (el `a.undo` del Go) + AGENTS.md,
+    skills/comandos con plugin_roots, hooks status/set/open. Parcial 3:
+    `remote_state.rs` NUEVO (Tailscale `status --json`, connect/disconnect/
+    probe/run/add/remove/ai_access sobre el `ssh` del sistema, ListRemoteDir
+    find+fallback POSIX, RemoteGitStatus, SetSessionRemoteTarget cd+pwd;
+    8 tests) y `github_ui.rs` NUEVO (whoami/status/cuentas/PAT/credencial
+    git+gh/repos, probe Centralita /models, GitProjectPull/Push/
+    ImportGitHubProject con `set_project_repo_url` nuevo; 7 tests) →
+    **454 tests en estarus** (773 lib en el workspace). 88 comandos
+    registrados. Sin binding quedan las vistas de motor local (ModelHubPanel),
+    Centralita plane, monitor y el CRUD cowork — con sus fases.
 - **Guion F5 restante (tras 5f):**
   *Portado ya (además del lote de la mañana):* `parallel` (tabla de
   concurrencia + lote con hilos prestados), `approval` (gate por sesión R37,
@@ -505,12 +533,16 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 
 1. Lleer esti HANDOFF (la historia de fase va arriba→abajo; el guion de la fase en curso
    está en «Guion F5 restante» / «F6 (19/11) — EN CURSO») y `docs/INDICE.md`.
-2. **Siguiente paso concreto: F8-III** — más bindings `#[tauri::command]` para
-   el frontend (cowork sessions, model management, knowledge, projects,
-   plugins, etc.) y la actualización de `bridge.ts` para cubrir todos los
-   interfaces. El `run_code` executor ya está en `ptc_exec.rs` con boa_engine,
-   y el kit de herramientas del `exec_native_tool_core` está completo
-   (F8-IVd parcial 3).
+2. **Siguiente paso concreto: F9 (ventana/bandeja/cristal)** — ya hay 88
+   comandos `#[tauri::command]` registrados en `main.rs` (F8-III, 3 parciales):
+   bridge UI completo (updates/asiento/IA local/plan/todos/logs/apariencia/
+   Modificación/media/previews), workspace_view.rs (raíces/listado/cambios git),
+   remote_state.rs (equipos SSH + Tailscale + taller remoto) y github_ui.rs
+   (cuentas/PAT/repos/Centralita/proyectos git). bridge.ts lleva la tabla
+   COMMAND_PARAMS para args posicionales. Quedan sin binding las vistas de
+   motor local (ModelHubPanel: Start/Stop/Import/SetHubSettings), Centralita
+   plane, monitor (GetSystemResources), knowledge/video/plugins y el CRUD
+   cowork de NewWorkspace/ChatSessionsNav — se cubren con sus fases.
 6. **Convención de commits:** `F<N> (parcial <x>): <qué> ← <ficheros Go> (<detalles>; <N> tests)`.
 
 ## Dónde está el código (mapa rápido del agente)
@@ -527,6 +559,9 @@ crates/estarus/src/agent/
 ├── wire_anthropic.rs       # wire /v1/messages
 ├── harness.rs              # helpers del lazo (Pensó, batch truncado, visión, persistencia)
 ├── bridge.rs               # ssh/github: RemoteHost + pies de sesión (despachos → F8)
+├── remote_state.rs         # vista de conexiones: Tailscale + connect/probe + taller remoto (F8-III)
+├── github_ui.rs            # vista GitHub/Centralita/proyectos git (F8-III)
+├── workspace_view.rs       # raíces/listado/cambios git del workspace (F8-III)
 ├── plugin_tools.rs         # herramientas de plugins (wire/gates/despacho)
 ├── web_search.rs           # heurísticas + red DuckDuckGo
 ├── ptc.rs                  # run_code parte pura (executor → F8 con runtime JS)
