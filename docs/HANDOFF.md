@@ -1,7 +1,7 @@
 # HANDOFF — Estarus (línea Rust)
 
 Fecha: 20/11/2026 · Versión: **0.2.0** (paridad con la 0.1.173 de la línea Go) · Gates en verde.
-Última sesión: 20/11/2026 — F5 terminado, F7 terminado, F8-IVd + F8-III (bindings) y **F9 cerrado** (ventana/bandeja/cristal + runtime del frontend a Tauri); queda F10-F12.
+Última sesión: 20/11/2026 — F5 terminado, F7 terminado, F8 cerrado (IV + bindings), **F9 y F10 cerrados** (ventana/bandeja/cristal sin Wails; CI + firmador del canal); queda F11-F12.
 Estado numérico: **776 tests lib workspace** (457 estarus + 314 rules + 5 runtime) + vitest 396/396,
 `cargo fmt --check` / `clippy --all-targets -D warnings` / `tsc` / `vitest` en verde.
 Deps añadidas: `windows-sys 0.52` (Win32), `png 0.17` (capturas), `boa_engine 0.20` (run_code), `ureq 2` (HTTP), `@tauri-apps/api@^2` (bridge.ts).
@@ -533,16 +533,15 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 
 1. Lleer esti HANDOFF (la historia de fase va arriba→abajo; el guion de la fase en curso
    está en «Guion F5 restante» / «F6 (19/11) — EN CURSO») y `docs/INDICE.md`.
-2. **Siguiente paso concreto: F10 (CI + publicación)** — F9 ya cerró la
-   ventana/bandeja/cristal (`stores/appearance.rs` con RtlGetVersion; main.rs
-   con cerrar-a-bandeja, instancia única que despierta, tray con icono/clic y
-   Acrylic solo con backdrop ≥ 22621) y el frontend quedó SIN Wails:
-   `app-runtime.ts` sobre `listen` de Tauri (38 suscriptores intactos),
-   WindowChrome sobre `@tauri-apps/api/window` + `data-tauri-drag-region`,
-   `ActivateControl`/`pending_remote_host_key` como comandos y fuera los
-   bindings generados + `@wailsio/runtime`. Quedan sin binding las vistas de
-   motor local (ModelHubPanel: Start/Stop/Import/SetHubSettings), Centralita
-   plane, monitor (GetSystemResources) y el CRUD cowork — con sus fases.
+2. **Siguiente paso concreto: F11 (validación e2e)** — F10 cerró CI
+   (`.github/workflows/ci.yml` con las 5 puertas: cargo fmt/clippy/test en
+   windows-latest y tsc/vitest en ubuntu) y el firmador del canal
+   (`tooling/sign-manifest`, bin del workspace con `-generate`/`-sign` sobre
+   `estarus::signed_manifest_payload`; roundtrip con `verify_strict` en 3
+   tests). F9 dejó la ventana sin Wails. La validación e2e toca: `cargo
+   tauri build` (o `cargo build -p estarus-tauri` + dist del frontend),
+   arrancar la app y recorrer riel/pestañas a 900px e interruptores. Falta el
+   pipeline de publicación con el build de producto (F12).
 6. **Convención de commits:** `F<N> (parcial <x>): <qué> ← <ficheros Go> (<detalles>; <N> tests)`.
 
 ## Dónde está el código (mapa rápido del agente)
