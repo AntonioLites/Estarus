@@ -874,6 +874,64 @@ impl CoworkStore {
     pub fn set_sessions_for_tests(&self, sessions: Vec<CoworkSession>) {
         *self.sessions.write().unwrap() = sessions;
     }
+
+    /// `CreateCoworkSession`/`CreateNuevoSession`: la sesión nueva se inserta
+    /// AL FRENTE (el Go anteponía el elemento) y se persiste.
+    pub fn insert_session_front(&self, session: CoworkSession) -> Result<(), String> {
+        {
+            let mut sessions = self.sessions.write().unwrap();
+            sessions.insert(0, session);
+        }
+        self.save_locked()
+    }
+
+    /// `GetCoworkSession`.
+    pub fn get_session(&self, session_id: &str) -> Option<CoworkSession> {
+        self.sessions
+            .read()
+            .unwrap()
+            .iter()
+            .find(|s| s.id == session_id)
+            .cloned()
+    }
+
+    /// `DeleteCoworkSessionPermanently` (parte de memoria): quita la sesión y
+    /// borra su fila SQLite. El snapshot JSON lo refresca el caller.
+    pub fn remove_session(&self, session_id: &str) -> Result<bool, String> {
+        let removed = {
+            let mut sessions = self.sessions.write().unwrap();
+            let before = sessions.len();
+            sessions.retain(|s| s.id != session_id);
+            before != sessions.len()
+        };
+        if !removed {
+            return Ok(false);
+        }
+        self.delete_session_sqlite_locked(session_id)?;
+        Ok(true)
+    }
+
+    /// `PruneEmptyCoworkSessions`: quita los chats sin mensajes y devuelve sus
+    /// ids (el caller desengancha los proyectos).
+    pub fn prune_empty_sessions(&self) -> Result<Vec<String>, String> {
+        let removed: Vec<String> = {
+            let mut sessions = self.sessions.write().unwrap();
+            let removed: Vec<String> = sessions
+                .iter()
+                .filter(|s| s.messages.is_empty())
+                .map(|s| s.id.clone())
+                .collect();
+            if removed.is_empty() {
+                return Ok(Vec::new());
+            }
+            sessions.retain(|s| !s.messages.is_empty());
+            removed
+        };
+        for id in &removed {
+            self.delete_session_sqlite_locked(id)?;
+        }
+        Ok(removed)
+    }
 }
 
 /// Paridá de `rotateBackups`: deja solo las `keep` copias más recientes.

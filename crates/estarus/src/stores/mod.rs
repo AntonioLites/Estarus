@@ -9,6 +9,7 @@ pub mod appearance;
 pub mod commands;
 pub mod computer_use;
 pub mod cowork;
+pub mod empleo;
 pub mod hooks;
 pub mod instructions;
 pub mod knowledge;

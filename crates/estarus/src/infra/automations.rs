@@ -307,6 +307,52 @@ fn to_base36(mut v: i64) -> String {
     String::from_utf8(out).unwrap()
 }
 
+impl Automation {
+    /// La sesión nueva desde un request (el `CreateAutomation` del Go).
+    pub fn from_request(request: &AutomationRequest) -> Self {
+        let now = now_string();
+        let mut item = Self {
+            id: new_automation_id(),
+            name: request.name.trim().to_string(),
+            description: request.description.trim().to_string(),
+            kind: request.kind.trim().to_string(),
+            action: request.action.trim().to_string(),
+            prompt: request.prompt.trim().to_string(),
+            model: request.model.trim().to_string(),
+            cron: request.cron.trim().to_string(),
+            max_runs: request.max_runs,
+            enabled: true,
+            created_at: now.clone(),
+            updated_at: now.clone(),
+            ..Default::default()
+        };
+        item.compute_next_run_pub();
+        item
+    }
+
+    /// `UpdateAutomation`: reescribe los campos del request.
+    pub fn apply_request(&mut self, request: &AutomationRequest) {
+        self.name = request.name.trim().to_string();
+        self.description = request.description.trim().to_string();
+        self.kind = request.kind.trim().to_string();
+        self.action = request.action.trim().to_string();
+        self.prompt = request.prompt.trim().to_string();
+        self.model = request.model.trim().to_string();
+        self.cron = request.cron.trim().to_string();
+        self.max_runs = request.max_runs;
+        self.updated_at = now_string();
+    }
+
+    /// El próximo disparo sin el mu del store.
+    fn compute_next_run_pub(&mut self) {
+        // compute_next_run_locked vive en el store; esta variante solo llena
+        // el campo si el cron está vacío (manual).
+        if self.cron.trim().is_empty() {
+            self.next_run = String::new();
+        }
+    }
+}
+
 /// Etiqueta n'español pa'l frontend.
 pub fn action_label_for(action: &str) -> String {
     match action {
