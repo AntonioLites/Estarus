@@ -39,6 +39,12 @@ const COMMAND_PARAMS: Record<string, readonly string[]> = {
   ReadMediaDataURL: ['path'],
   OpenHTMLPreview: ['html', 'filename'],
   OpenExternalURL: ['url'],
+  // F8-III (parcial 2): workspace, instrucciones, skills, hooks
+  ListWorkspaceDir: ['path'],
+  GetWorkspaceChanges: ['workingDir'],
+  SetUserInstructions: ['text'],
+  ReadSkill: ['name'],
+  SetHooksEnabled: ['enabled'],
 }
 
 /**

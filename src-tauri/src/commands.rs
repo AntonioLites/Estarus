@@ -881,3 +881,154 @@ fn nearest_char_boundary(s: &str, mut index: usize) -> usize {
 pub fn open_external_url(url: String) {
     let _ = estarus::agent::exec_tools::open_path_exec_default(false, &url);
 }
+
+// ---------------------------------------------------------------------------
+// F8-III (parcial 2): espacio de trabajo, cambios, instrucciones, skills,
+// comandos, hooks y los cambios de la sesión. workspace_files/changes.go +
+// instructions_store/skills_store/commands_runtime/hooks_store.
+// ---------------------------------------------------------------------------
+
+use estarus::agent::workspace_view as wsv;
+
+/// Los proyectos como pares (nombre, working_dir) que la vista de workspace
+/// necesita (los accesos rápidos y las raíces autorizadas).
+fn project_pairs() -> Vec<(String, String)> {
+    let store = estarus::stores::projects::ProjectStore::new();
+    store.start();
+    store
+        .get_projects()
+        .iter()
+        .map(|p| (p.name.clone(), p.working_dir.clone()))
+        .collect()
+}
+
+fn agent_workspace_root() -> String {
+    estarus::agent::policy::AgentPolicyStore::new().get_workspace_root()
+}
+
+#[tauri::command]
+pub fn get_agent_workspace_root() -> String {
+    agent_workspace_root()
+}
+
+#[tauri::command]
+pub fn list_workspace_roots() -> Vec<wsv::WorkspaceRoot> {
+    wsv::list_workspace_roots(&agent_workspace_root(), &project_pairs())
+}
+
+#[tauri::command]
+pub fn list_workspace_dir(path: String) -> wsv::WorkspaceListing {
+    wsv::list_workspace_dir(&path, &agent_workspace_root(), &project_pairs())
+}
+
+#[tauri::command]
+pub fn get_workspace_changes(working_dir: String) -> wsv::WorkspaceChanges {
+    wsv::get_workspace_changes(
+        &working_dir,
+        &agent_workspace_root(),
+        &project_pairs(),
+        estarus::agent::undo::app_undo_store().list_changes(),
+    )
+}
+
+#[tauri::command]
+pub fn list_agent_changes() -> Vec<estarus::agent::undo::AgentChange> {
+    estarus::agent::undo::app_undo_store().list_changes()
+}
+
+/// `OpenAgentPath`: carpeta, fichero o URL con el manejador del sistema.
+#[tauri::command]
+pub fn open_agent_path(path: String) -> Result<(), String> {
+    estarus::agent::open_path::open_path_in_os(&path, &|is_dir, target| {
+        estarus::agent::exec_tools::open_path_exec_default(is_dir, target)
+    })
+}
+
+// -- instrucciones (instructions_store.go): AGENTS.md --
+
+#[tauri::command]
+pub fn get_user_instructions() -> String {
+    let store = estarus::stores::instructions::InstructionsStore::new();
+    store.start();
+    store.content()
+}
+
+#[tauri::command]
+pub fn set_user_instructions(text: String) -> Result<(), String> {
+    let store = estarus::stores::instructions::InstructionsStore::new();
+    store.start();
+    store.save(&text)
+}
+
+#[tauri::command]
+pub fn open_user_instructions() -> Result<(), String> {
+    let store = estarus::stores::instructions::InstructionsStore::new();
+    store.start();
+    let path = store.ensure_file()?;
+    estarus::agent::exec_tools::open_path_exec_default(false, &path.to_string_lossy())
+}
+
+// -- skills (skills_store.go) --
+
+fn skills_store() -> estarus::stores::skills::SkillsStore {
+    let plugins = estarus::stores::plugins::PluginsStore::new();
+    plugins.start();
+    let roots: Vec<std::path::PathBuf> = plugins
+        .contributed_skill_dirs()
+        .iter()
+        .map(std::path::PathBuf::from)
+        .collect();
+    let store = estarus::stores::skills::SkillsStore::new();
+    store.start(&roots);
+    store
+}
+
+#[tauri::command]
+pub fn list_skills() -> Vec<estarus::stores::skills::SkillInfo> {
+    estarus::stores::skills::list_skills(Some(&skills_store()))
+}
+
+#[tauri::command]
+pub fn read_skill(name: String) -> String {
+    estarus::stores::skills::read_skill(Some(&skills_store()), &name)
+}
+
+// -- comandos «/» (commands_runtime.go) --
+
+#[tauri::command]
+pub fn list_commands() -> Vec<estarus::stores::commands::CommandInfo> {
+    let plugins = estarus::stores::plugins::PluginsStore::new();
+    plugins.start();
+    let roots: Vec<std::path::PathBuf> = plugins
+        .contributed_skill_dirs()
+        .iter()
+        .map(std::path::PathBuf::from)
+        .collect();
+    let store = estarus::stores::commands::CommandsStore::new();
+    store.start(&roots);
+    estarus::stores::commands::list_commands(Some(&store))
+}
+
+// -- hooks (hooks_store.go) --
+
+#[tauri::command]
+pub fn get_hooks_status() -> estarus::stores::hooks::HooksStatus {
+    let store = estarus::stores::hooks::HooksStore::new();
+    store.start();
+    store.status()
+}
+
+#[tauri::command]
+pub fn set_hooks_enabled(enabled: bool) -> Result<(), String> {
+    let store = estarus::stores::hooks::HooksStore::new();
+    store.start();
+    store.set_hooks_enabled(enabled)
+}
+
+#[tauri::command]
+pub fn open_hooks_config() -> Result<(), String> {
+    let store = estarus::stores::hooks::HooksStore::new();
+    store.start();
+    let path = store.open_hooks_config()?;
+    estarus::agent::exec_tools::open_path_exec_default(false, &path.to_string_lossy())
+}

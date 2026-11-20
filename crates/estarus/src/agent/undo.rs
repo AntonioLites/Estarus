@@ -62,6 +62,16 @@ pub struct AgentUndoStore {
     inner: Mutex<UndoInner>,
 }
 
+/// El almacén a nivel de app (el `a.undo` del App de Go): acumula los cambios
+/// entre turnos para el panel «Cambios» y la revisión. Los turnos y el puente
+/// Tauri comparten ESTA instancia.
+static APP_UNDO: std::sync::OnceLock<AgentUndoStore> = std::sync::OnceLock::new();
+
+/// `a.undo`: el almacén compartido de la app.
+pub fn app_undo_store() -> &'static AgentUndoStore {
+    APP_UNDO.get_or_init(AgentUndoStore::new)
+}
+
 /// El generador de ids (el `coworkID` de Go: prefijo + uuid).
 fn cowork_id(prefix: &str) -> String {
     format!("{}-{}", prefix, uuid::Uuid::new_v4())

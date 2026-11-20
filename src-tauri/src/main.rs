@@ -65,6 +65,22 @@ fn main() {
             commands::read_media_data_url,
             commands::open_html_preview,
             commands::open_external_url,
+            // F8-III (parcial 2): workspace, instrucciones, skills, hooks
+            commands::get_agent_workspace_root,
+            commands::list_workspace_roots,
+            commands::list_workspace_dir,
+            commands::get_workspace_changes,
+            commands::list_agent_changes,
+            commands::open_agent_path,
+            commands::get_user_instructions,
+            commands::set_user_instructions,
+            commands::open_user_instructions,
+            commands::list_skills,
+            commands::read_skill,
+            commands::list_commands,
+            commands::get_hooks_status,
+            commands::set_hooks_enabled,
+            commands::open_hooks_config,
         ])
         .plugin(tauri_plugin_single_instance::init(
             |_app, _args, _plugins| {},

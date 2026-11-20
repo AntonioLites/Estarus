@@ -56,6 +56,7 @@ pub mod wire;
 pub mod wire_anthropic;
 pub mod wire_openai;
 pub mod wires;
+pub mod workspace_view;
 
 /// Un recambio de texto (en Go, `textReplacement` de agent_native_tools.go;
 /// lo comparten la edición por anclas y el pi-style).
