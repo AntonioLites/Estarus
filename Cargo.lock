@@ -4153,6 +4153,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
+name = "sign-manifest"
+version = "0.2.0"
+dependencies = [
+ "ed25519-dalek",
+ "estarus",
+ "rand",
+ "serde_json",
+]
+
+[[package]]
 name = "signal-hook-registry"
 version = "1.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"

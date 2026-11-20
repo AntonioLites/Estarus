@@ -1017,9 +1017,13 @@ mod tests {
     }
     #[test]
     fn test_file_build_runaway_saltos_de_ruta() {
+        // El detector normaliza rutas leyendo el hogar (%USERPROFILE%): sin el
+        // lock, un test paralelo que lo cambia envenena la cuenta de archivos.
+        let _g = crate::tests_support::env_lock();
         let mk = |n: &str| AgentToolStep {
             name: crate::natives::NATIVE_TOOL_WRITE_FILE.to_string(),
-            content: format!("Escritura parcial: 800 bytes\nRuta: C:\t\\{n}.html"),
+            // El Go firma `C:\t\` (carpeta «t»); aquí `\t` literal, no tabulación.
+            content: format!("Escritura parcial: 800 bytes\nRuta: C:\\t\\{n}.html"),
             ..Default::default()
         };
         let pasos: Vec<AgentToolStep> = ["a", "b", "a", "b", "a", "b", "a"]

@@ -52,7 +52,7 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 | F7 | Computer use + SSH (`windows-sys`, ssh_config, Tailscale) | 🔶 F7a shell real ✅, F7b computer use declarativo ✅, F7c-1 clima ✅, F7c-2 Win32 ✅ (19/11); queda sandbox real + UIA (con F8) |
 | F8 | Service App + bindings (`#[tauri::command]`, `bridge.ts` con `invoke`) | 🔶 F8-I despacho ✅, F8-II run_agent_turn ✅, F8-III hooks/breaker ✅, F8-IVa CU ✅, F8-IVb Tauri/bridge ✅, F8-IVc run_code ✅, F8-IVd (3 parciales) ✅, F8-III bindings (3 parciales: bridge UI + workspace/hooks + conexiones) ✅ (20/11); quedan las vistas de motor local (ModelHubPanel), Centralita plane y cowork CRUD |
 | F9 | Ventana/bandeja/cristal multiplataforma (Win/macOS/Linux) | ✅ (20/11) — cerrar-a-bandeja, instancia única, tray con icono/clic, Acrylic con soporte de build, frontend sin Wails |
-| F10 | CI + publicación (manifest firmado, seis sitios) | ⬜ |
+| F10 | CI + publicación (manifest firmado, seis sitios) | 🔶 CI (5 puertas) ✅, sign-manifest Rust ✅, check-versions ✅ (20/11); queda el pipeline de publicación con el build de producto (F12) |
 | F11 | Validación e2e (build, riel/pestañas 900px, interruptores) | ⬜ |
 | F12 | Cierre: tag `v0.2.0`, historial, nota en el HANDOFF Go | ⬜ |
 
