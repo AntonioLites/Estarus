@@ -184,7 +184,8 @@ fn main() {
             commands::get_lead_jobs,
         ])
         // Paridad ZCode «cerrar a segundo plano»: la X esconde la ventana en
-        // vez de destruir la app (el proceso sigue en la bandeja).
+        // vez de destruir la app (el proceso sigue en la bandeja; Salir está
+        // en el menú de la bandeja).
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let _ = window.hide();

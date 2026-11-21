@@ -1,11 +1,20 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Permisos de la ventana principal: el core de Tauri, el updater y el reinicio tras instalar.",
+  "description": "Permisos de la ventana principal: core, updater, reinicio tras instalar y los controles de la propia ventana (X → bandeja, minimizar, maximizar).",
   "windows": ["main"],
   "permissions": [
     "core:default",
     "updater:default",
-    "process:allow-restart"
+    "process:allow-restart",
+    "core:window:allow-hide",
+    "core:window:allow-show",
+    "core:window:allow-close",
+    "core:window:allow-minimize",
+    "core:window:allow-unminimize",
+    "core:window:allow-maximize",
+    "core:window:allow-unmaximize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-set-focus"
   ]
 }

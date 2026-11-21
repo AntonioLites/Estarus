@@ -24,9 +24,12 @@ export function WindowChrome({
 
   const requestClose = () => {
     if (generating) {
+      // Hay generación en marcha: confirmar y esconder a la bandeja.
       setCloseConfirm(true)
       return
     }
+    // Cerrar a segundo plano (paridad ZCode): la ventana se esconde y el
+    // proceso sigue en la bandeja. Salir está en el menú de la bandeja.
     void appWindow.hide()
   }
 

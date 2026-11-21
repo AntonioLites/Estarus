@@ -321,6 +321,11 @@ pub fn set_agent_workspace_root(path: String) -> Result<String, String> {
 /// `IsCoworkGenerating`: ¿hay algún turno con su ranura de generación?
 #[tauri::command]
 pub fn is_cowork_generating() -> bool {
+    is_generating()
+}
+
+/// La guarda del cierre de ventana: >0 = hay una generación en marcha.
+pub fn is_generating() -> bool {
     GENERATIONS.load(Ordering::SeqCst) > 0
 }
 
