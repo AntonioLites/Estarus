@@ -1,3 +1,7 @@
+// Oculta la consola en release (el debug la conserva para ver los logs de
+// arranque) — sin esto, Windows asigna una ventana cmd junto a Estarus.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 //! `src-tauri` — la ventana, la bandeja y'l cristal (paridá de `main.go`).
 //! F0: esquema mínimo que compila. F8: los comandos del service. F9:
 //! cerrar-a-bandeja, instancia única que despierta la ventana, cristal
