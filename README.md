@@ -1,8 +1,9 @@
 # Estarus
 
 Espacio de trabajo local, modular y asistido por IA, por AntonioLites.
-Escritorio nativo para Windows (Tauri 2: Rust + React/TypeScript), sin nube:
-tus archivos, tu motor y tus claves se quedan en tu equipo.
+Escritorio nativo para Windows: **backend 100 % en Rust con Tauri 2** e
+interfaz React/TypeScript renderizada en WebView2. Sin nube: tus archivos, tu
+motor y tus claves se quedan en tu equipo.
 
 - **Web**: [estarus.app](https://estarus.app) — **Descargas**: [última versión](https://github.com/AntonioLites/Estarus-releases/releases/latest)
 - **Licencia**: MIT (ver `LICENSE`) · Avisos de terceros en `THIRD_PARTY_NOTICES.md`

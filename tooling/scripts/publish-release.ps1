@@ -47,8 +47,8 @@ if (-not $Tag) { $Tag = "v$version" }
 $setup = Get-ChildItem -LiteralPath (Join-Path $projectRoot 'release\stable') -Filter 'Estarus-Setup.exe' -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
 $exe = Join-Path $projectRoot 'target\release\estarus-tauri.exe'
-if ($setup) { $artifact = $setup.FullName; $artifactName = 'Estarus-Setup.exe' }
-elseif (Test-Path -LiteralPath $exe) { $artifact = $exe; $artifactName = 'Estarus.exe' }
+if ($setup) { $artifact = $setup.FullName; $artifactName = "Estarus-Setup-$version.exe" }
+elseif (Test-Path -LiteralPath $exe) { $artifact = $exe; $artifactName = "Estarus-$version.exe" }
 else { throw "No hay instalador en release\stable ni exe en target\release (con -SkipBuild, comprueba que existen)." }
 
 # --- Manifest publicable, generado aqui ---
