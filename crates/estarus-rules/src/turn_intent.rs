@@ -176,10 +176,7 @@ pub fn looks_like_clarifying_question(text: &str) -> bool {
             return true;
         }
     }
-    if trimmed.ends_with('?') && trimmed.chars().count() <= 72 {
-        return true;
-    }
-    false
+    trimmed.ends_with('?') && trimmed.chars().count() <= 72
 }
 
 pub fn looks_like_implicit_continue(text: &str) -> bool {
@@ -312,10 +309,7 @@ pub fn should_resume_file_work_instead_of_clarify(user: &str, history: &[CoworkM
         return false;
     }
     let trimmed = user.trim();
-    if trimmed.ends_with('?') && trimmed.chars().count() <= 32 {
-        return true;
-    }
-    false
+    trimmed.ends_with('?') && trimmed.chars().count() <= 32
 }
 
 pub fn history_needs_agent_tools(history: &[CoworkMessage]) -> bool {

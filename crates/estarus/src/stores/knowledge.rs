@@ -583,14 +583,7 @@ fn is_abs_path(p: &str) -> bool {
         return true;
     }
     let bs: Vec<char> = p.chars().collect();
-    if bs.len() >= 3
-        && bs[0].is_ascii_alphabetic()
-        && bs[1] == ':'
-        && (bs[2] == '/' || bs[2] == '\\')
-    {
-        return true;
-    }
-    false
+    bs.len() >= 3 && bs[0].is_ascii_alphabetic() && bs[1] == ':' && (bs[2] == '/' || bs[2] == '\\')
 }
 
 /// `sanitizeNoteName`.

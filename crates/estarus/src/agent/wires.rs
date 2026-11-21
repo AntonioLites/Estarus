@@ -94,10 +94,7 @@ pub fn should_cut_agent_reasoning(
     has_tool_call: bool,
     reasoning_runes: usize,
 ) -> bool {
-    if !has_tools || has_tool_call || reasoning_runes < MAX_AGENT_REASONING_RUNES {
-        return false;
-    }
-    true
+    has_tools && !has_tool_call && reasoning_runes >= MAX_AGENT_REASONING_RUNES
 }
 
 /// `applyReasoningToChatPayload`: los flags OpenAI-compatibles de thinking

@@ -86,10 +86,7 @@ pub fn enhance_goals_missing(spec: &TaskSpec, path: &str) -> bool {
             return true;
         }
     }
-    if launcher_expansion_missing(spec, &String::from_utf8_lossy(&raw)) {
-        return true;
-    }
-    false
+    launcher_expansion_missing(spec, &String::from_utf8_lossy(&raw))
 }
 
 pub fn requested_add_count(prompt: &str) -> i32 {
@@ -132,12 +129,8 @@ pub fn prompt_wants_launcher_expansion(prompt: &str) -> bool {
             return true;
         }
     }
-    if (pl.contains("más contenido") || pl.contains("mas contenido"))
+    (pl.contains("más contenido") || pl.contains("mas contenido"))
         && (pl.contains("gui") || pl.contains("launcher") || pl.contains("proyect"))
-    {
-        return true;
-    }
-    false
 }
 
 pub fn count_launcher_active_projects(html: &str) -> i32 {

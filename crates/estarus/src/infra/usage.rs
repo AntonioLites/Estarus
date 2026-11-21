@@ -268,9 +268,9 @@ impl UsageStore {
         out.week_change_pct = pct_change(out.week_tokens, out.prev_week_tokens);
 
         // Heatmap: los últimos 84 días rematando güei.
-        for i in 0..84 {
+        for (i, slot) in out.heatmap.iter_mut().enumerate() {
             let d = now_secs - (83 - i) as i64 * 86_400;
-            out.heatmap[i] = get_pair_opt(&day_counts, &day_key(d)).unwrap_or(0);
+            *slot = get_pair_opt(&day_counts, &day_key(d)).unwrap_or(0);
         }
 
         // Racha de días consecutivos con actividá rematando güei o ayeri.

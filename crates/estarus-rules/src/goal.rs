@@ -137,10 +137,7 @@ pub fn goal_has_placeholders(path: &str) -> bool {
     // llamaba marcador → GoalVerified falseaba y el lazu agotaba 64 rondes
     // sobre un trabayu yá bien fechu. Solo importa'l final.
     let t = lower.trim();
-    if t.ends_with("...") || t.ends_with('…') {
-        return true;
-    }
-    false
+    t.ends_with("...") || t.ends_with('…')
 }
 
 fn placeholder_attr_re() -> &'static Regex {

@@ -403,10 +403,7 @@ impl CompletionsProvider {
             for tc in &chunk.tool_calls {
                 engine.feed_tool_call(tc.index, &tc.id, &tc.name, &tc.arguments_delta);
             }
-            if engine.cut_cot_if_due() {
-                return true;
-            }
-            false
+            engine.cut_cot_if_due()
         });
         if read.is_ok() {
             engine.finish_stream();
