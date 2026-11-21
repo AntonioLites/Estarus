@@ -79,7 +79,6 @@ type Phase = 'live' | 'text-out' | 'overlay-out' | 'gone'
 
 type BootBridge = {
   GetAccountState?: () => Promise<unknown>
-  GetUpdateStatus?: () => Promise<unknown>
   GetLocalAIState?: () => Promise<HubAIState>
   SyncSparkAccount?: () => Promise<unknown>
 }
@@ -163,7 +162,6 @@ export default function ConnectingSplash({ onDone }: { onDone?: (boot?: BootPayl
         const [, , localAI] = await Promise.race([
           Promise.all([
             api.GetAccountState?.() ?? Promise.resolve(),
-            api.GetUpdateStatus?.() ?? Promise.resolve(),
             bootLocalAIState(api),
           ]),
           new Promise<[unknown, unknown, HubAIState | null]>((resolve) => {

@@ -5,7 +5,6 @@ members = [
     "crates/estarus-rules",
     "crates/estarus-runtime",
     "src-tauri",
-    "tooling/sign-manifest",
 ]
 
 [workspace.package]

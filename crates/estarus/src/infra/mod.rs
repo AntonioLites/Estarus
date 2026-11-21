@@ -11,5 +11,4 @@ pub mod github;
 pub mod recycle_bin;
 pub mod scheduler_cron;
 pub mod telemetry;
-pub mod updates;
 pub mod usage;

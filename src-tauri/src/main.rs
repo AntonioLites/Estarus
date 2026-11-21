@@ -61,11 +61,6 @@ fn main() {
             commands::set_appearance_glass,
             commands::get_edits_enabled,
             commands::set_edits_enabled,
-            commands::get_update_status,
-            commands::check_for_updates,
-            commands::download_and_install_update,
-            commands::cancel_update_download,
-            commands::restart_estarus,
             commands::set_ai_provider,
             commands::use_lmstudio_model,
             commands::load_lmstudio_model,
@@ -194,6 +189,8 @@ fn main() {
         })
         // Instancia única (paridad con apps comerciales): un segundo Estarus
         // despierta/reactiva la ventana de esta y termina.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 mostrar_ventana(&window);

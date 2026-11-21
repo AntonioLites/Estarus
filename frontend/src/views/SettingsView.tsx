@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import {
-  Download,
   MonitorCog,
   PackageCheck,
   Palette,
@@ -25,8 +24,8 @@ import PluginsView from './PluginsView'
 import type { UserProfile } from './ProfilePanel'
 import { APP_VERSION } from '../core/version'
 import { appBridge } from '../core/bridge'
-import { appRuntime } from '../core/app-runtime'
 import { readAdminPrefs, setShowToksIndicator, setShowChatLogsPref } from '../core/adminPrefs'
+import { checkForUpdate, isAutoUpdateEnabled, setAutoUpdateEnabled } from '../core/updater'
 
 export type TextSize = 'comfortable' | 'large' | 'extra-large'
 export type ChatFont = 'default' | 'minecraft'
@@ -104,10 +103,6 @@ type AppBridge = {
 
 function bridge(): AppBridge | undefined {
   return appBridge<AppBridge>()
-}
-
-function runtimeBridge() {
-  return appRuntime()
 }
 
 const sizeOptions: Array<{ id: TextSize; label: string; description: string; sample: string }> = [
@@ -276,18 +271,12 @@ export default function SettingsView({
   onOpenConnections?: (kind: 'github' | 'spark') => void
 }) {
   const [tab, setTab] = useState<SettingsTab>(initialTab)
-  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null)
+  // El interruptor de updates automáticos al abrir Estarus (ON por defecto).
+  const [autoUpdate, setAutoUpdate] = useState(isAutoUpdateEnabled())
   const [checking, setChecking] = useState(false)
-  const [installing, setInstalling] = useState(false)
-  const [updateProgress, setUpdateProgress] = useState(0)
-  // v0.1.88: spinner del conmutador Estable/Experimental del selector de canal.
-  const [switchingChannel, setSwitchingChannel] = useState(false)
   /* Mensaje de panel: { kind: 'ok' } se pinta en verde suave; 'error' en coral.
      Un solo color para ambos casos hacía que una confirmación pareciera un fallo. */
   const [updateMessage, setUpdateMessage] = useState<PanelMessage>(null)
-  const [manifestURL, setManifestURL] = useState('')
-  const [updateToken, setUpdateToken] = useState('')
-  const [savingChannel, setSavingChannel] = useState(false)
   const [hub, setHub] = useState<CompanyHubStatus | null>(null)
   const [hubURL, setHubURL] = useState('')
   const [hubOrg, setHubOrg] = useState('')
@@ -319,11 +308,6 @@ export default function SettingsView({
   const [tallerRulesBusy, setTallerRulesBusy] = useState(false)
 
   useEffect(() => {
-    bridge()?.GetUpdateStatus().then(setUpdateStatus).catch(() => undefined)
-    bridge()?.GetUpdateChannel?.().then((ch) => {
-      if (ch?.manifest_url) setManifestURL(ch.manifest_url)
-      if (ch?.token) setUpdateToken(ch.token)
-    }).catch(() => undefined)
     bridge()?.GetCompanyHubStatus?.().then((status) => {
       if (!status) return
       setHub(status)
@@ -340,13 +324,6 @@ export default function SettingsView({
       setAdminShowChatLogs(prefs.showChatLogs)
     }
     window.addEventListener('estarus-admin-prefs', refreshAdminPrefs)
-    const cancel = runtimeBridge()?.EventsOn?.('app:update', (payload) => {
-      if (typeof payload.percent === 'number') setUpdateProgress(payload.percent)
-    })
-    return () => {
-      window.removeEventListener('estarus-admin-prefs', refreshAdminPrefs)
-      if (typeof cancel === 'function') cancel()
-    }
   }, [])
 
   useEffect(() => setTab(initialTab), [initialTab])
@@ -359,58 +336,18 @@ export default function SettingsView({
     setChecking(true)
     setUpdateMessage(null)
     try {
-      const status = await bridge()?.CheckForUpdates()
-      if (status) setUpdateStatus(status)
+      const info = await checkForUpdate()
+      if (info) {
+        // Hay versión nueva: abrir el modal de update (modo manual).
+          window.dispatchEvent(new CustomEvent('estarus-open-updates', { detail: info }))
+        setUpdateMessage({ text: `Nueva versión ${info.version} disponible.`, kind: 'ok' })
+      } else {
+        setUpdateMessage({ text: 'Estarus está actualizado.', kind: 'ok' })
+      }
     } catch (reason) {
-      setUpdateMessage({ text: String(reason), kind: 'error' })
+      setUpdateMessage({ text: formatUserError(reason), kind: 'error' })
     } finally {
       setChecking(false)
-    }
-  }
-
-  const [installDispatched, setInstallDispatched] = useState(false)
-
-  const installUpdate = async () => {
-    setInstalling(true)
-    setUpdateProgress(0)
-    setUpdateMessage(null)
-    setInstallDispatched(false)
-    try {
-      await bridge()?.DownloadAndInstallUpdate()
-      // R71: si el bridge respondió sin excepción, el instalador ya está en
-      // marcha y la app va a cerrar sola en 900 ms. Aun así no dejamos que
-      // la pantalla crea que nada pasó: queda el «Reiniciar ahora» a mano
-      // para el caso de que el cierre no llegue (UAC, ventana escondida).
-      setInstallDispatched(true)
-      setUpdateMessage({ text: 'Instalador lanzado. Estarus se cerrará solo; si no, usa «Reiniciar ahora».', kind: 'ok' })
-    } catch (reason) {
-      setUpdateMessage({ text: formatUserError(reason), kind: 'error' })
-    } finally {
-      // R71: cualquier salida del await (éxito, error, cancelación) baja el
-      // spinner — antes solo lo hacía el catch y un éxito con cierre lento
-      // dejaba el botón en «Descargando %» para siempre.
-      setInstalling(false)
-    }
-  }
-
-  const cancelUpdateDownload = async () => {
-    try {
-      const cancelled = await bridge()?.CancelUpdateDownload?.()
-      setUpdateMessage(cancelled
-        ? { text: 'Descarga cancelada. Puedes volver a intentarlo.', kind: 'ok' }
-        : { text: 'Ya no quedaba descarga que cancelar.', kind: 'ok' })
-    } catch (reason) {
-      setUpdateMessage({ text: formatUserError(reason), kind: 'error' })
-    } finally {
-      setInstalling(false)
-    }
-  }
-
-  const restartEstarus = async () => {
-    try {
-      await bridge()?.RestartEstarus?.()
-    } catch {
-      /* si el cierre no llega, no hay más que hacer desde la UI */
     }
   }
 
@@ -530,53 +467,6 @@ export default function SettingsView({
     </div>
   )
 
-  const saveChannel = async () => {
-    setSavingChannel(true)
-    setUpdateMessage(null)
-    try {
-      const status = await bridge()?.SetUpdateChannel?.(manifestURL.trim(), updateToken.trim())
-      if (status) setUpdateStatus(status)
-      setUpdateMessage({ text: 'Canal guardado.', kind: 'ok' })
-    } catch (reason) {
-      setUpdateMessage({ text: String(reason), kind: 'error' })
-    } finally {
-      setSavingChannel(false)
-    }
-  }
-
-  /* v0.1.88: el conmutador Estable/Experimental. El valor seleccionado sale del
-     nombre del canal que reporta el backend, así el UI no duplica las URLs.
-     Conmutar consulta el canal nuevo al momento; si el feed nuevo no trae nada
-     todavía (canal experimental vacío) el status simplemente dice «actualizado»
-     en esa línea y el usuario ya puede probar versiones. */
-  const presetFromChannel = (channel?: string): 'estable' | 'experimental' | '' =>
-    channel === 'Estable' ? 'estable' : channel === 'Experimental' ? 'experimental' : ''
-  const channelPreset = presetFromChannel(updateStatus?.channel)
-
-  const switchChannel = async (name: 'estable' | 'experimental') => {
-    if (name === channelPreset) return
-    setSwitchingChannel(true)
-    setUpdateMessage(null)
-    try {
-      const status = await bridge()?.SetUpdateChannelPreset?.(name)
-      if (status) {
-        setUpdateStatus(status)
-        if (status.channel && presetFromChannel(status.channel) !== name) {
-          // El backend no quedó en el canal pedido: se lo decimos, no lo fingimos.
-          setUpdateMessage({ text: 'El canal no cambió; revisa la URL del manifest.', kind: 'error' })
-        } else {
-          setUpdateMessage({ text: name === 'experimental'
-            ? 'Ahora en canal experimental: puede tocar «Buscar actualizaciones».'
-            : 'Vuelta al canal estable.', kind: 'ok' })
-        }
-      }
-    } catch (reason) {
-      setUpdateMessage({ text: formatUserError(reason), kind: 'error' })
-    } finally {
-      setSwitchingChannel(false)
-    }
-  }
-
   const refreshGitHub = async () => {
     setGitHubBusy(true)
     try {
@@ -593,51 +483,24 @@ export default function SettingsView({
         <h3>Estarus</h3>
         <div className="version-card">
           <span className="version-card-icon"><PackageCheck size={24} /></span>
-          <div><span>Estarus</span><strong>v{updateStatus?.current_version || APP_VERSION}</strong><small>{updateStatus?.distribution || 'Comprobando distribución…'}</small></div>
-          <span className="closed-channel"><i /> {updateStatus?.channel || 'Pruebas cerradas'}</span>
+          <div><span>Estarus</span><strong>v{APP_VERSION}</strong><small>Backend 100 % en Rust · Tauri 2</small></div>
+          <span className="closed-channel"><i /> Canal público y firmado (ed25519)</span>
         </div>
-        {/* v0.1.88: conmutador de canal. «Estable» son las versiones recomendadas;
-            «Experimental» las del equipo en prueba. Cambiar de uno a otro deja el
-            resto igual: al elegir «Estable» aparece el botón de instalar aunque
-            haya que bajar de número (volver a estable es un clic). */}
-        <SettingRow title="Canal de versiones" hint={switchingChannel ? 'Consultando el canal nuevo…' : 'Estable: solo versiones recomendadas. Experimental: versiones en prueba.'}>
-          <Segmented
-            label="Canal de versiones"
-            value={channelPreset === 'experimental' ? 'experimental' : 'estable'}
-            options={[
-              { id: 'estable' as const, label: 'Estable', tip: 'AntonioLites/Estarus-releases: versiones recomendadas.' },
-              { id: 'experimental' as const, label: 'Experimental', tip: 'AntonioLites/Estarus-releases-experimental: versiones en prueba.' },
-            ]}
-            onChange={(next) => void switchChannel(next)}
+        <SettingRow title="Actualizar automáticamente al abrir Estarus" hint="Al arrancar comprueba el canal, descarga la versión nueva y la instala; después reinicia. Apágalo si prefieres mirar a mano desde la píldora del topbar.">
+          <Switch
+            label="Actualizar automáticamente"
+            on={autoUpdate}
+            onChange={(next) => {
+              setAutoUpdate(next)
+              setAutoUpdateEnabled(next)
+            }}
           />
         </SettingRow>
-        <SettingRow title="Actualizaciones" hint={updateStatus?.message || 'Recibe versiones nuevas sin perder proyectos ni datos.'}>
-          {updateStatus?.available ? (
-            <span className="update-actions">
-              <button className="install-update-button" onClick={installUpdate} disabled={installing}>
-                <Download size={15} />{installing ? `Descargando ${updateProgress}%` : `Instalar ${updateStatus.latest_version}`}
-              </button>
-              {installing && (
-                <button type="button" className="set-plain-button" onClick={() => void cancelUpdateDownload()}>
-                  Cancelar
-                </button>
-              )}
-            </span>
-          ) : (
-            <button className="set-plain-button" onClick={checkUpdates} disabled={checking}>
-              <RefreshCw className={checking ? 'spin' : ''} size={14} />{checking ? 'Comprobando…' : 'Buscar actualizaciones'}
-            </button>
-          )}
-          {/* R71: si el instalador quedó lanzado y la app no cerró sola
-              (UAC, ventana escondida), esta es la salida explícita. */}
-          {installDispatched && (
-            <button type="button" className="set-plain-button" onClick={() => void restartEstarus()}>
-              Reiniciar ahora
-            </button>
-          )}
+        <SettingRow title="Buscar actualizaciones" hint="Comprueba el canal ahora mismo; si hay versión nueva se abre el instalador.">
+          <button className="set-plain-button" onClick={() => void checkUpdates()} disabled={checking}>
+            <RefreshCw className={checking ? 'spin' : ''} size={14} />{checking ? 'Comprobando…' : 'Buscar actualizaciones'}
+          </button>
         </SettingRow>
-        {installing && <div className="app-update-progress"><span style={{ width: `${updateProgress}%` }} /></div>}
-        {updateStatus?.notes && <p className="release-notes">{updateStatus.notes}</p>}
         {updateMessage && <p className={panelMessageClass(updateMessage)}>{updateMessage.text}</p>}
         <p className="set-note">Tus datos sobreviven a las actualizaciones: el instalador no toca proyectos, favoritos, notas, vídeos ni modelos.</p>
       </section>
@@ -675,75 +538,60 @@ export default function SettingsView({
           </div>
         </SettingRow>
         <p className="set-note">Cuentas, equipos y permisos de la IA se manejan en Conexiones; aquí no hace falta escribir ninguna clave.</p>
-        <Advanced title="Canal de descargas y Hub de empresa (prototipo, solo administración)">
-          <label className="settings-field">
-            Dirección del canal (URL)
-            <input value={manifestURL} onChange={(e) => setManifestURL(e.target.value)} placeholder="https://…/manifest.json" />
-          </label>
-          <label className="settings-field">
-            Clave del canal (opcional)
-            <input value={updateToken} onChange={(e) => setUpdateToken(e.target.value)} placeholder="ghp_…" type="password" autoComplete="off" />
-          </label>
-          <div className="set-row-actions">
-            <button className="set-plain-button" type="button" onClick={() => void saveChannel()} disabled={savingChannel || !manifestURL.trim()}>
-              {savingChannel ? 'Guardando…' : 'Guardar canal'}
-            </button>
-          </div>
-          {adminEnabled ? (
-            <>
-              <label className="settings-field">
-                URL del Hub (http o https)
-            <input value={hubURL} onChange={(e) => setHubURL(e.target.value)} placeholder="http://192.168.1.10:39300" />
-          </label>
-          <label className="settings-field">
-            ID de organización
-            <input value={hubOrg} onChange={(e) => setHubOrg(e.target.value)} placeholder="org-…" />
-          </label>
-          <label className="settings-field">
-            Clave del Hub (opcional)
-            <input value={hubToken} onChange={(e) => setHubToken(e.target.value)} type="password" autoComplete="off" />
-          </label>
-          <SettingRow title="Hub activo en este equipo" hint={hub?.message || 'Comparte los chats marcados «en grupo» entre el equipo.'}>
-            <Switch label="Activar Hub en este equipo" on={hubEnabled} onChange={setHubEnabled} />
-          </SettingRow>
-          <div className="set-row-actions">
-            <button
-              className="set-plain-button"
-              type="button"
-              disabled={hubBusy}
-              onClick={() => {
-                setHubBusy(true)
-                setHubMessage(null)
-                void bridge()?.SetCompanyHubConfig?.(hubURL.trim(), hubOrg.trim(), hubToken.trim(), hubEnabled)
-                  .then((status) => { setHub(status); setHubMessage({ text: status.message || 'Guardado.', kind: 'ok' }) })
-                  .catch((reason) => setHubMessage({ text: String(reason), kind: 'error' }))
-                  .finally(() => setHubBusy(false))
-              }}
-            >
-              Guardar Hub
-            </button>
-            <button
-              className="set-plain-button"
-              type="button"
-              disabled={hubBusy || !hubEnabled}
-              onClick={() => {
-                setHubBusy(true)
-                setHubMessage(null)
-                void bridge()?.SyncCompanyHub?.()
-                  .then((status) => { setHub(status); setHubMessage({ text: status.message || 'Sincronizado.', kind: 'ok' }) })
-                  .catch((reason) => setHubMessage({ text: String(reason), kind: 'error' }))
-                  .finally(() => setHubBusy(false))
-              }}
-            >
-              Probar sincronización
-            </button>
-          </div>
-          {hubMessage && <p className={panelMessageClass(hubMessage)}>{hubMessage.text}</p>}
-          {hub?.last_sync_at && <p className="release-notes">Última sincronización: {hub.last_sync_at}</p>}
-          {hub?.device_id && <p className="release-notes">Identidad del equipo en el Hub: {hub.device_id}</p>}
-            </>
-          ) : null}
-        </Advanced>
+        {adminEnabled && (
+          <Advanced title="Hub de empresa (prototipo, solo administración)">
+            <label className="settings-field">
+              URL del Hub (http o https)
+              <input value={hubURL} onChange={(e) => setHubURL(e.target.value)} placeholder="http://192.168.1.10:39300" />
+            </label>
+            <label className="settings-field">
+              ID de organización
+              <input value={hubOrg} onChange={(e) => setHubOrg(e.target.value)} placeholder="org-…" />
+            </label>
+            <label className="settings-field">
+              Clave del Hub (opcional)
+              <input value={hubToken} onChange={(e) => setHubToken(e.target.value)} type="password" autoComplete="off" />
+            </label>
+            <SettingRow title="Hub activo en este equipo" hint={hub?.message || 'Comparte los chats marcados «en grupo» entre el equipo.'}>
+              <Switch label="Activar Hub en este equipo" on={hubEnabled} onChange={setHubEnabled} />
+            </SettingRow>
+            <div className="set-row-actions">
+              <button
+                className="set-plain-button"
+                type="button"
+                disabled={hubBusy}
+                onClick={() => {
+                  setHubBusy(true)
+                  setHubMessage(null)
+                  void bridge()?.SetCompanyHubConfig?.(hubURL.trim(), hubOrg.trim(), hubToken.trim(), hubEnabled)
+                    .then((status) => { setHub(status); setHubMessage({ text: status.message || 'Guardado.', kind: 'ok' }) })
+                    .catch((reason) => setHubMessage({ text: String(reason), kind: 'error' }))
+                    .finally(() => setHubBusy(false))
+                }}
+              >
+                Guardar Hub
+              </button>
+              <button
+                className="set-plain-button"
+                type="button"
+                disabled={hubBusy || !hubEnabled}
+                onClick={() => {
+                  setHubBusy(true)
+                  setHubMessage(null)
+                  void bridge()?.SyncCompanyHub?.()
+                    .then((status) => { setHub(status); setHubMessage({ text: status.message || 'Sincronizado.', kind: 'ok' }) })
+                    .catch((reason) => setHubMessage({ text: String(reason), kind: 'error' }))
+                    .finally(() => setHubBusy(false))
+                }}
+              >
+                Probar sincronización
+              </button>
+            </div>
+            {hubMessage && <p className={panelMessageClass(hubMessage)}>{hubMessage.text}</p>}
+            {hub?.last_sync_at && <p className="release-notes">Última sincronización: {hub.last_sync_at}</p>}
+            {hub?.device_id && <p className="release-notes">Identidad del equipo en el Hub: {hub.device_id}</p>}
+          </Advanced>
+        )}
       </section>
     </div>
   )

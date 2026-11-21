@@ -1,1 +1,1 @@
-{}
+{"main":{"identifier":"main","description":"Permisos de la ventana principal: el core de Tauri, el updater y el reinicio tras instalar.","local":true,"windows":["main"],"permissions":["core:default","updater:default","process:allow-restart"]}}

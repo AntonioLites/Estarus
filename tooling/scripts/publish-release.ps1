@@ -1,9 +1,8 @@
-﻿# Publica la version de la línea Rust/Tauri en el canal de actualizaciones:
-# GitHub Releases de un repo PUBLICO (por defecto AntonioLites/Estarus-releases,
-# que solo reparte binarios; el codigo vive en AntonioLites/Estarus).
+﻿# Publica la version de la línea Rust/Tauri en el repo principal (todo en
+# uno: código + releases con el instalador y el latest.json del updater).
 #
 # 1) Compila todo (build-release.ps1) salvo -SkipBuild.
-# 2) Escribe el update-manifest.json con installer_url REAL y SHA-256 del Setup
+# 2) Escribe el latest.json del updater oficial (minisign del instalador dentro)
 #    (o del exe pelado si no hay instalador), y lo FIRMA con el bin
 #    sign-manifest del workspace (ed25519; la clave publica viaja embebida en
 #    el cliente — sin firma el release queda invisible para el actualizador).
@@ -12,7 +11,7 @@
 #
 # Prerequisito del repo del canal: PUBLICO y main con al menos un commit.
 param(
-    [string]$ChannelRepo = 'AntonioLites/Estarus-releases',
+    [string]$ChannelRepo = 'AntonioLites/Estarus',
     [string]$Token = '',
     [string]$Tag = '',
     [switch]$SkipBuild
@@ -54,30 +53,36 @@ if ($setup) { $artifact = $setup.FullName; $artifactName = 'Estarus-Setup.exe' }
 elseif (Test-Path -LiteralPath $exe) { $artifact = $exe; $artifactName = 'Estarus.exe' }
 else { throw "No hay instalador en release\stable ni exe en target\release (con -SkipBuild, comprueba que existen)." }
 
-# --- Manifest publicable, generado aqui ---
+# --- El manifiesto del updater oficial (latest.json, minisign) ---
+# El plugin de Tauri lo descarga de .../releases/latest/download/latest.json,
+# verifica la firma minisign del INSTALADOR (no de un payload suelto) y lo
+# ejecuta en modo silencioso; despues la app se relanza sola.
 $sha = (Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash.ToLowerInvariant()
 $installerUrl = "https://github.com/$ChannelRepo/releases/download/$Tag/$artifactName"
 $notes = "Estarus $Tag (linea Rust/Tauri).`n`nTaller con lazo nativo, chat, biblioteca, automatizaciones, conexiones SSH/GitHub y plan."
-$manifest = [ordered]@{
-    version       = $version
-    installer_url = $installerUrl
-    sha256        = $sha
-    notes         = $notes
+$sigPath = Join-Path $projectRoot 'target\release\bundle\nsis\Estarus_0.2.0_x64-setup.exe.sig'
+if (-not (Test-Path -LiteralPath $sigPath)) {
+    $candidates = Get-ChildItem -LiteralPath (Join-Path $projectRoot 'target\release\bundle\nsis') -Filter '*.sig' -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($candidates) { $sigPath = $candidates.FullName } else { throw 'No hay firma del updater (.sig): compila con createUpdaterArtifacts y TAURI_SIGNING_PRIVATE_KEY_PATH.' }
 }
-# Copia de trabajo en TEMP, sin BOM (el cliente usa serde_json).
-$manifestPath = Join-Path $env:TEMP ("estarus-manifest-$Tag.json")
-[System.IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
-
-# --- Firmar (ed25519, bin del workspace) ---
-$signingKey = Join-Path $projectRoot 'release\keys\update-signing.key'
-if (-not (Test-Path -LiteralPath $signingKey)) {
-    throw "Falta la clave de firma del canal: $signingKey (genera el par con: cargo run -p sign-manifest -- -generate -priv release/keys/update-signing.key -pub release/keys/update-signing.pub — y la publica embebida en crates/estarus/src/lib.rs)"
+$signature = (Get-Content -LiteralPath $sigPath -Raw).Trim()
+$pubDate = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssK')
+$latest = [ordered]@{
+    version   = $version
+    notes     = $notes
+    pub_date  = $pubDate
+    platforms = [ordered]@{
+        'windows-x86_64' = [ordered]@{
+            signature = $signature
+            url       = $installerUrl
+        }
+    }
 }
-Push-Location $projectRoot
-cargo run -p sign-manifest -- -sign -priv $signingKey -in $manifestPath
-if ($LASTEXITCODE -ne 0) { Pop-Location; throw 'Fallo al firmar el update-manifest.json.' }
-Pop-Location
-Write-Host 'Manifest firmado (ed25519).'
+# Copia de trabajo en TEMP, sin BOM (el plugin usa serde_json).
+$latestPath = Join-Path $env:TEMP ("estarus-latest-$Tag.json")
+[System.IO.File]::WriteAllText($latestPath, ($latest | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding($false)))
+Write-Host 'latest.json generado (minisign del instalador dentro).'
 
 $headers = @{ Authorization = "Bearer $Token" }
 Write-Host "Canal: $ChannelRepo - tag: $Tag - artefacto: $artifactName"
@@ -93,7 +98,7 @@ catch {
 }
 if ($release) {
     $haveAssets = @($release.assets | ForEach-Object { $_.name })
-    if ($haveAssets -contains 'update-manifest.json' -and $haveAssets -contains $artifactName) {
+    if ($haveAssets -contains 'latest.json' -and $haveAssets -contains $artifactName) {
         Write-Host "El release para $Tag ya esta completo: nada que publicar."
         exit 0
     }
@@ -114,7 +119,7 @@ if ($release) {
 #        update-manifest.json); el instalador, con el suyo.
 $uploadBase = $release.upload_url.Split('{')[0]
 $assets = @(
-    @{ Path = $manifestPath; Name = 'update-manifest.json' },
+    @{ Path = $latestPath; Name = 'latest.json' },
     @{ Path = $artifact; Name = $artifactName }
 )
 foreach ($asset in $assets) {

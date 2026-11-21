@@ -54,6 +54,7 @@ import { forgetChatViewState } from './core/workspace'
 import { normalizeLegacyPage } from './core/legacyPages'
 import { readAdminPrefs } from './core/adminPrefs'
 import { startUpdatePoller, onWindowRefocus } from './core/updatePoll'
+import { checkForUpdate, isAutoUpdateEnabled, type UpdateInfo } from './core/updater'
 import { applyWindowGlass, DEFAULT_THEME, fetchWindowGlass, readWindowGlass, saveWindowGlass } from './core/appearance'
 import { readIconLabels, saveIconLabels } from './core/labels'
 import { WindowChrome } from './components/WindowChrome'
@@ -70,7 +71,7 @@ import type { TodoItem } from './views/NewWorkspace'
 type Page = 'home' | 'projects' | 'tools' | 'leads' | 'video' | 'monitor' | 'usage' | 'library' | 'settings' | 'empleo' | 'centralita' | 'control' | 'spark' | 'github' | 'logs' | 'help'
 type GlanceDockEdge = 'top' | 'bottom' | 'left' | 'right'
 
-type TopbarUpdate = { available: boolean; latest_version: string }
+type TopbarUpdate = { available: boolean; latest_version: string; notes?: string }
 
 type EntitlementsSnapshot = {
   role: string
@@ -874,7 +875,10 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('appearance')
   const [updateStatus, setUpdateStatus] = useState<TopbarUpdate | null>(null)
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null)
   const [updateModalOpen, setUpdateModalOpen] = useState(false)
+  const [updateModalInfo, setUpdateModalInfo] = useState<UpdateInfo | null>(null)
+  const [updateModalAuto, setUpdateModalAuto] = useState(false)
   const [focusProjectId, setFocusProjectId] = useState('')
   const [resumeSessionId, setResumeSessionId] = useState('')
   const [resumeWorkingDir, setResumeWorkingDir] = useState('')
@@ -1054,10 +1058,29 @@ export default function App() {
     // así que una versión nueva publicada con la app abierta no se conocía
     // hasta el próximo cierre. El ciclo vive en core/updatePoll.ts.
     const checkUpdates = () =>
-      Promise.resolve(appBridge()?.CheckForUpdates?.()).then((next) => {
-        if (next) setUpdateStatus(next)
-      }).catch(() => undefined)
+      checkForUpdate()
+        .then((info) => {
+          setUpdateStatus(info
+            ? { available: true, latest_version: info.version, notes: info.notes }
+            : { available: false, latest_version: '', notes: '' })
+          setUpdateInfo(info)
+        })
+        .catch(() => undefined)
     checkUpdates()
+    // El update al abrir: con el interruptor ON (Ajustes), se comprueba, se
+    // descarga y se instala solo — el modal enseña el progreso y reinicia.
+    if (isAutoUpdateEnabled()) {
+      checkForUpdate()
+        .then((info) => {
+          if (!info) return
+          setUpdateStatus({ available: true, latest_version: info.version, notes: info.notes })
+          setUpdateInfo(info)
+          setUpdateModalInfo(info)
+          setUpdateModalAuto(true)
+          setUpdateModalOpen(true)
+        })
+        .catch(() => undefined)
+    }
     refreshEntitlements()
     window.addEventListener('estarus-entitlements', refreshEntitlements)
     // P2.2: el asiento consulta sus features en vivo — el admin marca una
@@ -1065,14 +1088,26 @@ export default function App() {
     // (Herramientas ofrecerá entonces la descarga del módulo).
     const seatPoll = window.setInterval(refreshEntitlements, 60000)
     const stopUpdatePoller = startUpdatePoller({
-      check: () => appBridge()?.CheckForUpdates?.(),
+      check: () => checkForUpdate(),
       now: () => Date.now(),
       every: (tick, ms) => window.setInterval(tick, ms),
       stopInterval: (id) => window.clearInterval(id),
       onRefocus: onWindowRefocus,
     })
+    // Ajustes → «Buscar actualizaciones» abre el mismo modal de update.
+    const onOpenUpdates = (event: Event) => {
+      const detail = (event as CustomEvent<UpdateInfo>).detail
+      if (!detail) return
+      setUpdateInfo(detail)
+      setUpdateStatus({ available: true, latest_version: detail.version, notes: detail.notes })
+      setUpdateModalInfo(detail)
+      setUpdateModalAuto(false)
+      setUpdateModalOpen(true)
+    }
+    window.addEventListener('estarus-open-updates', onOpenUpdates)
     return () => {
       window.removeEventListener('estarus-entitlements', refreshEntitlements)
+      window.removeEventListener('estarus-open-updates', onOpenUpdates)
       window.clearInterval(seatPoll)
       stopUpdatePoller()
     }
@@ -1355,12 +1390,32 @@ export default function App() {
   }
 
   const openUpdates = () => {
-    if (updateStatus?.available) {
+    if (updateInfo) {
+      setUpdateModalInfo(updateInfo)
+      setUpdateModalAuto(false)
       setUpdateModalOpen(true)
       return
     }
-    setSettingsTab('connections')
-    setPage('settings')
+    // Sin comprobación previa (o la última dio «al día»): mirar el canal ahora.
+    checkForUpdate()
+      .then((info) => {
+        setUpdateStatus(info
+          ? { available: true, latest_version: info.version, notes: info.notes }
+          : { available: false, latest_version: '', notes: '' })
+        setUpdateInfo(info)
+        if (info) {
+          setUpdateModalInfo(info)
+          setUpdateModalAuto(false)
+          setUpdateModalOpen(true)
+        } else {
+          setSettingsTab('connections')
+          setPage('settings')
+        }
+      })
+      .catch(() => {
+        setSettingsTab('connections')
+        setPage('settings')
+      })
   }
 
   const openSettings = () => {
@@ -1657,7 +1712,7 @@ export default function App() {
         className={`app-shell ${isGlance ? 'shell-glance' : ''} ${isGlance && liquidGlass ? 'liquid-glass' : ''} ${isGlance && glanceDockDrag ? 'glance-dock-drag' : ''} ${isGlance ? `glance-dock-${glanceDock}` : ''} ${!isGlance && sidebarCollapsed ? 'sidebar-collapsed' : ''}`}
       >
       {!isGlance && <WindowChrome generating={coworkBusy} />}
-      <UpdateModal open={updateModalOpen} onClose={() => setUpdateModalOpen(false)} />
+      <UpdateModal open={updateModalOpen} onClose={() => setUpdateModalOpen(false)} info={updateModalInfo} auto={updateModalAuto} />
       {/* R72: la pregunta TOFU del host-key es global — el panel de conexiones
           solo cubría cuando estaba abierto. */}
       <HostKeyPromptModal />

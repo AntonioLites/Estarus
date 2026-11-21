@@ -25,10 +25,15 @@ if (-not (Test-Path -LiteralPath $exe)) { throw "No salio el exe: $exe" }
 # --- Instalador (NSIS via tauri-cli, si esta) ---
 $tauriCli = Get-Command 'cargo-tauri' -ErrorAction SilentlyContinue
 if ($tauriCli) {
-    Write-Host 'tauri-cli detectado: generando el bundle NSIS...'
+    Write-Host 'tauri-cli detectado: generando el bundle NSIS firmado (minisign para el updater)...'
+    # La clave del updater (el artefacto sale con su .sig al lado).
+    $env:TAURI_SIGNING_PRIVATE_KEY = (Get-Content -LiteralPath (Join-Path $projectRoot 'release\keys\updater.key') -Raw).Trim()
+    $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ''
     cargo tauri build --no-bundle
     cargo tauri build --bundles nsis
     if ($LASTEXITCODE -ne 0) { throw 'cargo tauri build fallo.' }
+    Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY -ErrorAction SilentlyContinue
+    Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
     $setup = Get-ChildItem -LiteralPath (Join-Path $projectRoot 'target\release\bundle\nsis') -Filter '*.exe' -ErrorAction SilentlyContinue |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($setup) {
