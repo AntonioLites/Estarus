@@ -47,8 +47,11 @@ if (-not $Tag) { $Tag = "v$version" }
 $setup = Get-ChildItem -LiteralPath (Join-Path $projectRoot 'release\stable') -Filter 'Estarus-Setup.exe' -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
 $exe = Join-Path $projectRoot 'target\release\estarus-tauri.exe'
-if ($setup) { $artifact = $setup.FullName; $artifactName = "Estarus-Setup-$version.exe" }
-elseif (Test-Path -LiteralPath $exe) { $artifact = $exe; $artifactName = "Estarus-$version.exe" }
+# El asset SIEMPRE con nombre fijo «Estarus-Setup.exe» (sin versión, como
+# VS Code/Codex): la URL de descarga directa es estable entre releases y la
+# versión viaja en el tag y en el manifiesto firmado.
+if ($setup) { $artifact = $setup.FullName; $artifactName = 'Estarus-Setup.exe' }
+elseif (Test-Path -LiteralPath $exe) { $artifact = $exe; $artifactName = 'Estarus.exe' }
 else { throw "No hay instalador en release\stable ni exe en target\release (con -SkipBuild, comprueba que existen)." }
 
 # --- Manifest publicable, generado aqui ---
