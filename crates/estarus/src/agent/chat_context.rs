@@ -97,11 +97,10 @@ pub fn chat_os_version() -> String {
             if !cfg!(target_os = "windows") {
                 return std::env::consts::OS.to_string();
             }
-            let Ok(output) = std::process::Command::new("cmd")
-                .arg("/c")
-                .arg("ver")
-                .output()
-            else {
+            let mut cmd = std::process::Command::new("cmd");
+            cmd.arg("/c").arg("ver");
+            super::native_tools::apply_hide_window(&mut cmd);
+            let Ok(output) = cmd.output() else {
                 return std::env::consts::OS.to_string();
             };
             let raw = String::from_utf8_lossy(&output.stdout);

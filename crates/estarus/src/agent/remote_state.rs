@@ -174,10 +174,10 @@ pub fn remote_tailscale_status() -> TailscaleStatus {
             ..Default::default()
         };
     }
-    let Ok(output) = std::process::Command::new(&bin)
-        .args(["status", "--json"])
-        .output()
-    else {
+    let mut cmd = std::process::Command::new(&bin);
+    cmd.args(["status", "--json"]);
+    super::native_tools::apply_hide_window(&mut cmd);
+    let Ok(output) = cmd.output() else {
         return TailscaleStatus {
             installed: true,
             message: "Tailscale no responde.".to_string(),
@@ -251,7 +251,10 @@ pub fn remote_ssh_client_version() -> String {
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     VERSION
         .get_or_init(|| {
-            let Ok(output) = std::process::Command::new("ssh").arg("-V").output() else {
+            let mut cmd = std::process::Command::new("ssh");
+            cmd.arg("-V");
+            super::native_tools::apply_hide_window(&mut cmd);
+            let Ok(output) = cmd.output() else {
                 return String::new();
             };
             // ssh -V escribe en stderr.

@@ -1737,11 +1737,14 @@ pub fn open_knowledge_in_obsidian(path: String) -> Result<String, String> {
 #[tauri::command]
 pub fn set_clipboard_text(text: String) -> Result<(), String> {
     use std::io::Write;
-    let mut child = std::process::Command::new("cmd")
-        .args(["/C", "clip"])
-        .stdin(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
+    let mut cmd = std::process::Command::new("cmd");
+    cmd.args(["/C", "clip"]).stdin(std::process::Stdio::piped());
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     if let Some(stdin) = child.stdin.as_mut() {
         stdin
             .write_all(text.as_bytes())

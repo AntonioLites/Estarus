@@ -93,13 +93,13 @@ pub fn system_ram_mib() -> (i64, i64) {
 
 /// La GPU vía `nvidia-smi` (CSV sin cabecera). Vacío si no hay NVIDIA.
 pub fn gpu_snapshot() -> (String, i64, i64, i64, i64) {
-    let Ok(output) = std::process::Command::new("nvidia-smi")
-        .args([
-            "--query-gpu=name,memory.total,memory.used,utilization.gpu,temperature.gpu",
-            "--format=csv,noheader,nounits",
-        ])
-        .output()
-    else {
+    let mut cmd = std::process::Command::new("nvidia-smi");
+    cmd.args([
+        "--query-gpu=name,memory.total,memory.used,utilization.gpu,temperature.gpu",
+        "--format=csv,noheader,nounits",
+    ]);
+    crate::agent::native_tools::apply_hide_window(&mut cmd);
+    let Ok(output) = cmd.output() else {
         return (String::new(), 0, 0, 0, 0);
     };
     if !output.status.success() {
