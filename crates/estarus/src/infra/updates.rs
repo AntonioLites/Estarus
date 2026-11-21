@@ -6,7 +6,6 @@
 //! y `UPDATE_SIGNING_PUB_HEX`); esti módulu usa eses definiciones p'asegurar
 //! que la publicación y el cliente nun pueden divergir.
 
-use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -102,6 +101,11 @@ impl DownloadHandle {
     /// ¿La descarga quedó cancelada?
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
+    }
+
+    /// El interruptor de cancelación (el downloader lo mira por bloques).
+    pub fn cancelled_flag(&self) -> &std::sync::atomic::AtomicBool {
+        &self.cancelled
     }
 }
 
@@ -332,7 +336,7 @@ pub fn fetch_manifest_from_url(
     cfg: &ChannelConfig,
     manifest_url: &str,
 ) -> Result<UpdateManifest, String> {
-    let (status, body, _headers) = http_get(manifest_url, Some(cfg.token.trim()))?;
+    let (status, body, _headers) = http_fetch(manifest_url, Some(cfg.token.trim()))?;
     if !(200..300).contains(&status) {
         return Err(format!("el canal respondió {status}"));
     }
@@ -342,42 +346,87 @@ pub fn fetch_manifest_from_url(
     Ok(manifest)
 }
 
-/// Baxa'l instalador con siguimientu de porcentaxe (`DownloadInstaller`).
+/// Baxa'l instalador en STREAM con progreso real y cancelación
+/// (`DownloadInstaller`). ureq sigue redirecciones (GitHub responde 302 a
+/// objects.githubusercontent.com) y decodifica chunked; el cuerpo escribe a
+/// disco por bloques informando el porcentaje según Content-Length.
 pub fn download_installer(
     source_url: &str,
     target: &Path,
     bearer: &str,
+    cancelled: Option<&std::sync::atomic::AtomicBool>,
     mut progress: Option<&mut dyn FnMut(i64)>,
 ) -> Result<(), String> {
+    use std::io::{Read, Write};
+    use std::sync::atomic::Ordering;
+
     let bearer = bearer.trim();
-    let (status, body, _headers) = http_get(
-        source_url,
-        if bearer.is_empty() {
-            None
-        } else {
-            Some(bearer)
-        },
-    )?;
+    let mut req = ureq::get(source_url).timeout(std::time::Duration::from_secs(600));
+    if !bearer.is_empty() {
+        req = req.set("Authorization", &format!("Bearer {bearer}"));
+    }
+    let resp = req.call().map_err(|e| e.to_string())?;
+    let status = resp.status();
     if !(200..300).contains(&status) {
         return Err(format!("la descarga respondió {status}"));
     }
+    let total: u64 = resp
+        .header("Content-Length")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
     let temporary = format!("{}.download", target.to_string_lossy());
-    std::fs::write(&temporary, &body).map_err(|e| e.to_string())?;
-    let total = body.len() as i64;
-    if let Some(p) = &mut progress {
+    let mut file = std::fs::File::create(&temporary).map_err(|e| e.to_string())?;
+    let mut reader = resp.into_reader();
+    let mut buffer = [0u8; 65_536];
+    let mut downloaded: u64 = 0;
+    let mut last_percent: i64 = -1;
+    loop {
+        if let Some(flag) = cancelled {
+            if flag.load(Ordering::SeqCst) {
+                drop(file);
+                let _ = std::fs::remove_file(&temporary);
+                return Err("descarga cancelada".to_string());
+            }
+        }
+        let read = reader.read(&mut buffer).map_err(|e| {
+            let _ = std::fs::remove_file(&temporary);
+            e.to_string()
+        })?;
+        if read == 0 {
+            break;
+        }
+        file.write_all(&buffer[..read]).map_err(|e| {
+            let _ = std::fs::remove_file(&temporary);
+            e.to_string()
+        })?;
+        downloaded += read as u64;
         if total > 0 {
-            // Un solu bloque: porcentaxe de cutiu (cada cambéu).
-            let mut completed = 0i64;
-            while completed < total {
-                let step = (total - completed).min(1_048_576);
-                completed += step;
-                p(completed * 100 / total);
+            let percent = downloaded
+                .checked_mul(100)
+                .and_then(|n| n.checked_div(total))
+                .map(|n| n.min(100) as i64)
+                .unwrap_or(100);
+            if percent != last_percent {
+                if let Some(p) = &mut progress {
+                    p(percent);
+                }
+                last_percent = percent;
             }
         }
     }
-    if total == 0 {
+    if let Some(p) = &mut progress {
+        p(100);
+    }
+    drop(file);
+    if downloaded == 0 {
         let _ = std::fs::remove_file(&temporary);
         return Err("el instalador descargado está vacío".to_string());
+    }
+    if total > 0 && downloaded != total {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(format!(
+            "la descarga se cortó: {downloaded} de {total} bytes"
+        ));
     }
     let _ = std::fs::remove_file(target);
     std::fs::rename(&temporary, target).map_err(|e| e.to_string())?;
@@ -466,57 +515,42 @@ fn has_https_scheme(url: &str) -> bool {
     url.trim().to_lowercase().starts_with("https://")
 }
 
-/// GET síncronu minimalista pa los tests (equivalente al `net/http` de Go).
-fn http_get(url: &str, bearer: Option<&str>) -> Result<(u16, Vec<u8>, Vec<String>), String> {
-    let (host_port, path) = split_url(url);
-    let stream = TcpStream::connect(&host_port).map_err(|e| format!("no se pudo conectar: {e}"))?;
-    let mut req = format!("GET {path} HTTP/1.1\r\nHost: {host_port}\r\nConnection: close\r\n");
+/// El GET de updates via ureq: sigue redirecciones (GitHub responde 302 a
+/// objects.githubusercontent.com), TLS por rustls y decodifica chunked — el
+/// cliente artesanal sobre TcpStream no hacía nada de eso.
+fn http_fetch(url: &str, bearer: Option<&str>) -> Result<(u16, Vec<u8>, Vec<String>), String> {
+    let mut req = ureq::get(url).timeout(std::time::Duration::from_secs(60));
     if let Some(t) = bearer.filter(|t| !t.is_empty()) {
-        req.push_str(&format!(
-            "Authorization: Bearer {t}\r\nAccept: application/octet-stream\r\n"
-        ));
+        req = req.set("Authorization", &format!("Bearer {t}"));
     }
-    req.push_str("\r\n");
-    use std::io::{Read, Write};
-    let mut stream = stream;
-    stream
-        .write_all(req.as_bytes())
-        .map_err(|e| e.to_string())?;
-    let mut buf = Vec::new();
-    stream.read_to_end(&mut buf).map_err(|e| e.to_string())?;
-    parse_http_response(&buf)
-}
-
-fn split_url(url: &str) -> (String, String) {
-    let rest = url
-        .trim()
-        .strip_prefix("http://")
-        .or_else(|| url.trim().strip_prefix("https://"));
-    let rest = rest.unwrap_or(url.trim());
-    match rest.find('/') {
-        Some(i) => (rest[..i].to_string(), rest[i..].to_string()),
-        None => (rest.to_string(), "/".to_string()),
-    }
-}
-
-fn parse_http_response(buf: &[u8]) -> Result<(u16, Vec<u8>, Vec<String>), String> {
-    let sep = buf
-        .windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .ok_or("respuesta HTTP ensin cabecera")?;
-    let head = String::from_utf8_lossy(&buf[..sep]);
-    let body = buf[sep + 4..].to_vec();
-    let mut status = 0u16;
+    let resp = req.call().map_err(|e| e.to_string())?;
+    let status = resp.status();
     let mut headers = Vec::new();
-    for (i, line) in head.lines().enumerate() {
-        if i == 0 {
-            if let Some(code) = line.split_whitespace().nth(1) {
-                status = code.parse().unwrap_or(0);
-            }
-        } else if !line.is_empty() {
-            headers.push(line.to_string());
+    for name in resp.headers_names() {
+        if let Some(value) = resp.header(&name) {
+            headers.push(format!("{name}: {value}"));
         }
     }
+    const MANIFEST_LIMIT: usize = 2 << 20;
+    let body = {
+        // Lectura acotada (el manifiesto es un JSON pequeño).
+        use std::io::Read;
+        let mut reader = resp.into_reader();
+        let mut buf: Vec<u8> = Vec::new();
+        let mut tmp = [0u8; 4096];
+        loop {
+            let read = reader.read(&mut tmp).unwrap_or(0);
+            if read == 0 {
+                break;
+            }
+            let room = MANIFEST_LIMIT.saturating_sub(buf.len());
+            buf.extend_from_slice(&tmp[..read.min(room)]);
+            if buf.len() >= MANIFEST_LIMIT {
+                break;
+            }
+        }
+        buf
+    };
     Ok((status, body, headers))
 }
 
@@ -678,6 +712,7 @@ mod tests {
             &format!("http://127.0.0.1:{port}/ok"),
             &target,
             " tok ",
+            None,
             Some(&mut |p: i64| progresu.push(p)),
         )
         .unwrap();
@@ -695,6 +730,7 @@ mod tests {
             &format!("http://127.0.0.1:{port}/vacio"),
             &std::path::Path::new(&dir).join("vacio.exe"),
             "",
+            None,
             None
         )
         .is_err());
@@ -702,6 +738,7 @@ mod tests {
             &format!("http://127.0.0.1:{port}/non"),
             &std::path::Path::new(&dir).join("non.exe"),
             "",
+            None,
             None
         )
         .is_err());
@@ -709,6 +746,7 @@ mod tests {
             "http://127.0.0.1:9/non.zip",
             &std::path::Path::new(&dir).join("x"),
             "",
+            None,
             None
         )
         .is_err());
@@ -719,10 +757,32 @@ mod tests {
             &std::path::Path::new(&dir).join("Estarus-Setup2.exe"),
             "tok",
             None,
+            None,
         )
         .unwrap();
 
         let _ = _join;
+    }
+
+    #[test]
+    #[ignore = "red real: solo se corre a mano con -- --ignored"]
+    fn test_canal_real_e2e() {
+        // La cadena completa contra el canal público: manifiesto (302 + firma)
+        // → instalador en stream (redirect + sha256) → verificación.
+        let cfg = ChannelConfig {
+            manifest_url:
+                "https://github.com/AntonioLites/Estarus-releases/releases/latest/download/update-manifest.json"
+                    .into(),
+            token: String::new(),
+        };
+        let manifest = fetch_manifest(&cfg).unwrap();
+        assert!(!manifest.version.is_empty());
+        assert!(!manifest.installer_url.is_empty());
+        let dir = temp_dir("upd_real");
+        let target = std::path::Path::new(&dir).join("Estarus-Setup.exe");
+        download_installer(&manifest.installer_url, &target, "", None, None).unwrap();
+        verify_sha256(&target, &manifest.sha256).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

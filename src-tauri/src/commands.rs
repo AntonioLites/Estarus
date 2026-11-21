@@ -572,6 +572,7 @@ pub fn download_and_install_update(app: tauri::AppHandle) -> Result<(), String> 
         &manifest.installer_url,
         &target,
         &token,
+        Some(handle.cancelled_flag()),
         Some(&mut progress),
     ) {
         if handle.is_cancelled() {

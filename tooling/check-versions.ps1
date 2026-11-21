@@ -1,4 +1,4 @@
-# Comprueba los seis sitios de versión de la llinia Rust.
+﻿# Comprueba los seis sitios de versión de la llinia Rust.
 # Salida: "check-versions OK: todos en X" o la llista de desaxustes.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot

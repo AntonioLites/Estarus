@@ -1,4 +1,4 @@
-# Compila el release de la línea Rust/Tauri: frontend (vite) + exe con el
+﻿# Compila el release de la línea Rust/Tauri: frontend (vite) + exe con el
 # dist embebido. El instalador NSIS solo sale con el CLI de Tauri instalado
 # (cargo install tauri-cli --locked): sin él, el artefacto es el exe pelado.
 $ErrorActionPreference = 'Stop'
