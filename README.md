@@ -5,12 +5,12 @@ Escritorio nativo para Windows: **backend 100 % en Rust con Tauri 2** e
 interfaz React/TypeScript renderizada en WebView2. Sin nube: tus archivos, tu
 motor y tus claves se quedan en tu equipo.
 
-- **Web**: [estarus.app](https://estarus.app) — **Descargas**: [última versión](https://github.com/AntonioLites/Estarus-releases/releases/latest)
+- **Web**: [estarus.app](https://estarus.app) — **Descargas**: [última versión](https://github.com/AntonioLites/Estarus/releases/latest)
 - **Licencia**: MIT (ver `LICENSE`) · Avisos de terceros en `THIRD_PARTY_NOTICES.md`
 
 ## Descargar
 
-1. Baja el instalador de la [última versión publicada](https://github.com/AntonioLites/Estarus-releases/releases/latest): **`Estarus-Setup.exe`**.
+1. Baja el instalador de la [última versión publicada](https://github.com/AntonioLites/Estarus/releases/latest): **`Estarus-Setup.exe`**.
 2. Instala y abre Estarus. **No hay registro**: el asiento local ya nace administrador.
 3. Las actualizaciones llegan solas: el propio programa consulta el canal
    (`update-manifest.json`, firmado ed25519 y verificado con la clave pública
@@ -59,13 +59,15 @@ Las cinco puertas de calidad (CI en cada push): `cargo fmt --check`,
 | `crates/estarus-runtime` | Runtime compartido |
 | `frontend/` | UI React/TypeScript |
 | `src-tauri/` | La ventana, la bandeja y los comandos del puente |
-| `tooling/` | `check-versions`, `sign-manifest` (firma del canal), scripts de build/publish |
+| `tooling/` | `check-versions` y scripts de build/publish del release |
 
-## El canal de actualizaciones
+## Actualizaciones
 
-El canal vive en [`AntonioLites/Estarus-releases`](https://github.com/AntonioLites/Estarus-releases):
-un `update-manifest.json` (versión + URL del instalador + SHA-256) firmado con
-ed25519. El cliente verifica la firma con su clave pública embebida y el hash
-del instalador antes de ejecutarlo — comprometer el canal no permite sustituir
-el binario. Para publicar: `tooling/scripts/build-release.ps1` y
+El updater es el plugin oficial de Tauri: al abrir Estarus comprueba el
+[`latest.json`](https://github.com/AntonioLites/Estarus/releases/latest/download/latest.json)
+del release «latest» de este mismo repo, verifica la firma **minisign** del
+instalador con la clave pública embebida y lo ejecuta en silencioso — después
+la app se relanza sola. Comprometer el repo no permite sustituir el binario
+sin la clave privada. Se puede apagar en Ajustes («Actualizar automáticamente
+al abrir Estarus»). Para publicar: `tooling/scripts/build-release.ps1` y
 `tooling/scripts/publish-release.ps1`.
