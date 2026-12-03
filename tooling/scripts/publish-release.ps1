@@ -60,7 +60,7 @@ else { throw "No hay instalador en release\stable ni exe en target\release (con 
 $sha = (Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash.ToLowerInvariant()
 $installerUrl = "https://github.com/$ChannelRepo/releases/download/$Tag/$artifactName"
 $notes = "Estarus $Tag (linea Rust/Tauri).`n`nTaller con lazo nativo, chat, biblioteca, automatizaciones, conexiones SSH/GitHub y plan."
-$sigPath = Join-Path $projectRoot 'target\release\bundle\nsis\Estarus_0.2.0_x64-setup.exe.sig'
+$sigPath = Join-Path $projectRoot "target\release\bundle\nsis\Estarus_${version}_x64-setup.exe.sig"
 if (-not (Test-Path -LiteralPath $sigPath)) {
     $candidates = Get-ChildItem -LiteralPath (Join-Path $projectRoot 'target\release\bundle\nsis') -Filter '*.sig' -ErrorAction SilentlyContinue |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
