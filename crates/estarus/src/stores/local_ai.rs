@@ -20,8 +20,9 @@ pub struct LocalAIConfig {
     /// La clave del modelo activo (ej. `estarus:gguf:modelo.gguf`).
     #[serde(default)]
     pub active_model: String,
-    /// El proveedor activo (estarus | lmstudio | centralita).
-    #[serde(default = "default_provider")]
+    /// El proveedor activo (estarus | lmstudio | centralita). El Go escribía la
+    /// clave como `active_provider`; el alias deja migrar el JSON viejo sin pasos.
+    #[serde(default = "default_provider", alias = "active_provider")]
     pub provider: String,
     /// La URL del servidor de chat (Centralita o LM Studio).
     #[serde(default)]
@@ -286,6 +287,18 @@ mod tests {
         assert_eq!(normalize_ai_provider("spark"), "centralita");
         assert_eq!(normalize_ai_provider("centralita"), "centralita");
         assert_eq!(normalize_ai_provider("desconocido"), "estarus");
+    }
+
+    /// Migración del JSON del Go: `active_provider` (clave vieja) debe poblar
+    /// `provider` gracias al alias de serde. Sin él, caía a `default` y
+    /// `local_chat_ready()` salía en `false`.
+    #[test]
+    fn test_alias_active_provider() {
+        let json = r#"{"active_model":"Qwen3.8-Flash-Next","active_provider":"centralita","server_url":"https://api.estarus.com:8443/v1","api_key":"k","centralita_model":"Qwen3.8-Flash-Next"}"#;
+        let cfg: LocalAIConfig = serde_json::from_str(json).unwrap();
+        assert_eq!(cfg.provider, "centralita");
+        assert_eq!(cfg.server_url, "https://api.estarus.com:8443/v1");
+        assert_eq!(cfg.centralita_model, "Qwen3.8-Flash-Next");
     }
 
     #[test]
