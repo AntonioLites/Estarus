@@ -1,6 +1,6 @@
 # HANDOFF — Estarus (línea Rust)
 
-Fecha: 03/12/2026 · Versión: **0.2.1** (paridad con la 0.1.173 de la línea Go) · Gates en verde.
+Fecha: 03/12/2026 · Versión: **0.2.2** (paridad con la 0.1.173 de la línea Go) · Gates en verde.
 Última sesión: 03/12/2026 — bump 0.2.0 → **0.2.1** (6 sitios + `check-versions` OK) y
 validación del motor **Pi** (F16): 3 casos del sidecar (chat+reasoning, tool_calls,
 sin-reasoning) + e2e de `cargo`, todos en verde. Registro en `docs/PRUEBAS_2026-12-03.md`.
