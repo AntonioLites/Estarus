@@ -4,7 +4,7 @@ Fecha: 03/12/2026 · Versión: **0.2.2** (paridad con la 0.1.173 de la línea Go
 Última sesión: 03/12/2026 — bump 0.2.0 → **0.2.1** (6 sitios + `check-versions` OK) y
 validación del motor **Pi** (F16): 3 casos del sidecar (chat+reasoning, tool_calls,
 sin-reasoning) + e2e de `cargo`, todos en verde. Registro en `docs/PRUEBAS_2026-12-03.md`.
-Estado numérico: **790 tests lib workspace** (470 estarus + 315 rules + 5 runtime, con
+Estado numérico: **791 tests lib workspace** (471 estarus + 315 rules + 5 runtime, con
 `--include-ignored`) + vitest 396/396,
 `cargo fmt --check` / `clippy --all-targets -D warnings` / `tsc` / `vitest` en verde.
 Deps añadidas: `windows-sys 0.52` (Win32), `png 0.17` (capturas), `boa_engine 0.20` (run_code), `ureq 2` (HTTP), `@tauri-apps/api@^2` (bridge.ts).
@@ -571,6 +571,15 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
   `cargo test --workspace -- --include-ignored` = **790** (470+315+5), tsc 0,
   vitest 396/396. Motor de las pruebas Pi: servidor OpenAI-compatible SSE en
   11434. Registro detallado en `docs/PRUEBAS_2026-12-03.md`.
+
+- **Bump 0.2.1 → 0.2.2 (3/12/2026) — HECHO.** Cada modificación sube de versión.
+  Lleva los dos fixes post-0.2.1: (a) `publish-release.ps1` lee el `.sig` con la
+  versión del tag (`Estarus_${version}_x64-setup.exe.sig`); (b) alias de serde
+  `active_provider`→`provider` en `LocalAIConfig` para migrar el `local_ai.json`
+  del Go (sin él, `local_chat_ready()` salía `false`). 6 sitios + `APP_VERSION` ×2
+  + cabeceras docs en 0.2.2; `check-versions` OK. Puertas: fmt/clippy 0, tsc 0,
+  vitest 396/396, tests 463+314+5 (0 fail). Release `v0.2.2` publicada (instalador
+  8.987.661 B + `latest.json` firmado `version:0.2.2`). Commit `dcb93db`.
 
 ## Cómo siguir (próxima sesión)
 
