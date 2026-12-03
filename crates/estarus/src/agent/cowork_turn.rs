@@ -297,6 +297,15 @@ fn complete_cowork_turn(
     }
 
     let result = if mode == "agent" {
+        // El motor del harness del modelo activo (estarus | pi). El lazo siempre
+        // es Rust; el motor solo cambia la capa del wire del proveedor.
+        let mc = crate::stores::model_config::ModelConfigStore::new();
+        mc.start();
+        let entry =
+            crate::stores::model_config::active_model_config_entry(&mc, provider_key, active_model);
+        let harness_engine = crate::stores::model_config::resolve_harness_engine(entry.as_ref())
+            .as_str()
+            .to_string();
         // Taller: el lazo completo de F8-II.
         super::service::run_agent_turn(
             server_url,
@@ -315,6 +324,7 @@ fn complete_cowork_turn(
             tools,
             &session.permission,
             turn_goal,
+            &harness_engine,
         )
     } else {
         // Chat pelado: system prompt de chat + historial user/assistant.

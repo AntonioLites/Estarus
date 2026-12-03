@@ -6,7 +6,7 @@
 //! como `#[cfg(test)]`.
 
 /// Versión de la línea Rust (= paridad con la 0.1.173 de Go).
-pub const APP_VERSION: &str = "0.2.0";
+pub const APP_VERSION: &str = "0.2.1";
 
 pub mod anchors;
 pub mod chat_result;

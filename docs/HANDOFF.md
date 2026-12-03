@@ -1,8 +1,11 @@
 # HANDOFF — Estarus (línea Rust)
 
-Fecha: 20/11/2026 · Versión: **0.2.0** (paridad con la 0.1.173 de la línea Go) · Gates en verde.
-Última sesión: 20/11/2026 — F5-F10 cerrados y **F11 cerrado** (build e2e + validación visual del riel/pestañas/interruptores a 900px + el bug crítico del bridge encontrado y arreglado); queda F12.
-Estado numérico: **791 tests lib workspace** (469 estarus + 314 rules + 5 runtime + 3 sign-manifest) + vitest 396/396,
+Fecha: 03/12/2026 · Versión: **0.2.1** (paridad con la 0.1.173 de la línea Go) · Gates en verde.
+Última sesión: 03/12/2026 — bump 0.2.0 → **0.2.1** (6 sitios + `check-versions` OK) y
+validación del motor **Pi** (F16): 3 casos del sidecar (chat+reasoning, tool_calls,
+sin-reasoning) + e2e de `cargo`, todos en verde. Registro en `docs/PRUEBAS_2026-12-03.md`.
+Estado numérico: **790 tests lib workspace** (470 estarus + 315 rules + 5 runtime, con
+`--include-ignored`) + vitest 396/396,
 `cargo fmt --check` / `clippy --all-targets -D warnings` / `tsc` / `vitest` en verde.
 Deps añadidas: `windows-sys 0.52` (Win32), `png 0.17` (capturas), `boa_engine 0.20` (run_code), `ureq 2` (HTTP), `@tauri-apps/api@^2` (bridge.ts).
 
@@ -70,6 +73,7 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 | F13 | El chat: CRUD de sesiones del cowork + send/resume con `startCoworkTurn` | ✅ (20/11) — cowork_turn.rs + chat_context.rs (system prompt de chat con addenda por familia) |
 | F14 | Vistas: monitor/usage/plugins/biblioteca/automatizaciones/empleo | ✅ (20/11) — telemetry.rs (RAM/GPU), stores completos; leads con superficie honesta hasta su fase |
 | F15 | Pipeline de publicación | ✅ (20/11) — build-release.ps1 + publish-release.ps1 (manifest firmado con sign-manifest; NSIS con tauri-cli) |
+| F16 | Motor del harness dual (Estarus \| Pi) | ✅ (2/12) — `HarnessEngine` enum en el store + `pi_provider.rs` (sidecar Node `pi-ai` por stdin/stdout) + comandos `get/set_harness_engine` (invoke_handler → **141**) + segment [Estarus][Pi] en Ajustes; el lazo no cambia, solo el seam. Dep fijada `@earendil-works/pi-ai@1.7.0`, un solo lockfile (npm) |
 
 ## Historia de la fase
 
@@ -544,6 +548,30 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
   literales `git_clone`/`git_pull`/`git_push`/`run_code`/`shell_powershell`/
   `shell_cmd` van como consts en `agent/mod.rs`.
 
+- **F16 (2/12/2026) — HECHO.** Motor del harness dual. El seam `ProviderAdapter`
+  (`provider_adapter.rs`) admite dos impls: `CompletionsProvider` (Rust, default)
+  y `PiProvider` (`pi_provider.rs` nuevo). `PiProvider` lanza el sidecar
+  `pi-sidecar.js` con `node` (stdin/stdout, 1 JSON por turno) que invoca el
+  `complete()` de `@earendil-works/pi-ai` y normaliza a la forma chat-completions;
+  el lazo (`core_turn.rs`) no cambia. El enum `HarnessEngine { Estarus, Pi }` vive
+  en `model_config.rs` con `parse`/`as_str`/`resolve_harness_engine`/
+  `set_harness_engine` (mismo patrón que `core_profile`). Los comandos
+  `get_harness_engine`/`set_harness_engine` van en `commands.rs` + registro en
+  `main.rs` (invoke_handler = **141**). La UI: `Segmented` [Estarus][Pi] en la
+  sección «Estarus» de `SettingsView.tsx`. Dep `@earendil-works/pi-ai@1.7.0`
+  fijada en `package.json`, un solo lockfile (`package-lock.json`; fuera
+  `pnpm-lock.yaml`). Tests: `test_harness_engine_parse_y_default`,
+  `test_resolve_harness_engine`, `test_set_harness_engine`,
+  `test_pi_provider_shape`, `test_build_request_con_tools` + el e2e `#[ignore]`
+  `test_pi_provider_complete_e2e`. Gates en verde (fmt/clippy/test/tsc/vitest).
+
+- **Bump 0.2.0 → 0.2.1 (3/12/2026) — HECHO.** Sincronizados los 6 sitios de
+  versión + los dos `APP_VERSION` de `lib.rs` (runtime) y las cabeceras de `INDICE.md`
+  / `HOJA_DE_RUTA.md`. `tooling/check-versions.ps1` → OK en 0.2.1. Puertas en verde:
+  `cargo test --workspace -- --include-ignored` = **790** (470+315+5), tsc 0,
+  vitest 396/396. Motor de las pruebas Pi: servidor OpenAI-compatible SSE en
+  11434. Registro detallado en `docs/PRUEBAS_2026-12-03.md`.
+
 ## Cómo siguir (próxima sesión)
 
 1. Lleer esti HANDOFF (la historia de fase va arriba→abajo; el guion de la fase en curso
@@ -560,12 +588,19 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
    historial y nota en el HANDOFF de la línea Go. El pipeline de publicación
    del canal (instalador NSIS + manifest firmado con `tooling/sign-manifest`
    + subida) queda para cuando se decida el repositorio de releases.
+   - **F16 cerrada** (2/12): motor dual Estarus | Pi con sidecar Node; los
+     números van en la tabla de fases. El test e2e del sidecar está `#[ignore]`
+     (necesita `node` ≥22 + un motor local en 11434); se corre con
+     `cargo test -p estarus --lib -- --include-ignored`.
    **Nota e2e (F11):** el release necesita `--features custom-protocol` para
    embeber `frontend/dist` (sin ella el webview carga el devUrl). Para validar
    visualmente sin devtools: `ESTARUS_PROBE` ya no existe; el truco que
    funcionó fue `eval()` en la webview escribiendo en el DOM + `PrintWindow`
    (las capturas de escritorio no ven las ventanas DComp/WebView2).
-6. **Convención de commits:** `F<N> (parcial <x>): <qué> ← <ficheros Go> (<detalles>; <N> tests)`.
+3. **Nuevas puertas con F16:** las cinco siguen intactas; el e2e de Pi (el
+   único `#[ignore]` nuevo) se suma a los del updater al correr con
+   `--include-ignored`.
+4. **Convención de commits:** `F<N> (parcial <x>): <qué> ← <ficheros Go> (<detalles>; <N> tests)`.
 
 ## Dónde está el código (mapa rápido del agente)
 

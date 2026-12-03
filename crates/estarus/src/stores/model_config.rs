@@ -45,6 +45,39 @@ pub struct ModelProviderConfig {
     pub models: Option<HashMap<String, ModelEntryConfig>>,
 }
 
+/// El motor del harness que conduce el lazo del turno. Dos impls del seam
+/// `ProviderAdapter` (F8): el nativo de Estarus y el `pi-ai` de Earendil como
+/// segundo proveedor opcional. El lazo (core_turn) siempre es Rust; el motor
+/// solo cambia la capa del wire. Default = Estarus (un solo proceso nativo).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HarnessEngine {
+    /// El lazo nativo: `CompletionsProvider` (Rust, ureq + SSE).
+    #[default]
+    Estarus,
+    /// El proveedor unificado `@earendil-works/pi-ai` vía sidecar Node.
+    Pi,
+}
+
+impl HarnessEngine {
+    /// Parseo tolerante como `normalizeProfile` del frontend: vacío/desconocido
+    /// cae a Estarus. Acepta los alias que usa la UI.
+    pub fn parse(value: &str) -> Self {
+        match value.trim().to_lowercase().as_str() {
+            "pi" => Self::Pi,
+            _ => Self::Estarus,
+        }
+    }
+
+    /// El string canónico que viaja en el JSON del store y por el puente.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Estarus => "estarus",
+            Self::Pi => "pi",
+        }
+    }
+}
+
 /// `ModelEntryConfig`: configuración per-modelo.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct ModelEntryConfig {
@@ -62,6 +95,10 @@ pub struct ModelEntryConfig {
     /// «confianza» | «red» | vacío (default: red).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub core_profile: String,
+    /// Motor del harness: «estarus» | «pi» | vacío (= estarus). Espejo de
+    /// `core_profile`: se guarda normalizado y se resuelve con `resolve_harness_engine`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub harness_engine: String,
 }
 
 /// `ModelReasoningConfig`: forma de ZCode (enabled/variants/default).
@@ -274,6 +311,69 @@ impl ModelConfigStore {
         self.save_locked()
     }
 
+    /// Paridá de `setCoreProfile`: fija «estarus»/«pi» para (provider, model).
+    /// Acepta los alias de la UI («Pi»/«pi», vacío → estarus); cualquier otro
+    /// valor no reconocido devuelve error, igual que el perfil del core.
+    pub fn set_harness_engine(
+        &self,
+        provider_key: &str,
+        model: &str,
+        engine: &str,
+    ) -> Result<(), String> {
+        let engine = engine.trim().to_lowercase();
+        if !engine.is_empty() && engine != "estarus" && engine != "pi" {
+            return Err("motor no válido: usa «estarus» o «pi»".to_string());
+        }
+        let mut d = self.docs.write().unwrap();
+        let mut target_id = String::new();
+        for (id, prov) in d.providers.iter() {
+            if !prov.enabled {
+                continue;
+            }
+            let key = provider_key_alias(prov);
+            if (!key.is_empty() && key == provider_key)
+                || (key.is_empty() && equal_fold(&prov.name, provider_key))
+            {
+                target_id = id.clone();
+                break;
+            }
+        }
+        if target_id.is_empty() {
+            if model.trim().is_empty() {
+                return Err("no hay modelo activo".to_string());
+            }
+            target_id = provider_key.to_string();
+            let mut opts = HashMap::new();
+            opts.insert(
+                "provider_key".to_string(),
+                Value::String(provider_key.to_string()),
+            );
+            d.providers.insert(
+                target_id.clone(),
+                ModelProviderConfig {
+                    name: provider_key.to_string(),
+                    kind: "openai-compatible".to_string(),
+                    options: Some(opts),
+                    enabled: true,
+                    models: Some(HashMap::new()),
+                },
+            );
+        }
+        let prov = d
+            .providers
+            .get_mut(&target_id)
+            .expect("proveedor creado arriba");
+        let models = prov.models.get_or_insert_with(HashMap::new);
+        let cfg = models.entry(model.to_string()).or_default();
+        cfg.harness_engine = if engine.is_empty() {
+            "estarus".to_string()
+        } else {
+            engine
+        };
+        drop(d);
+        self.save_locked()
+    }
+
     /// Paridá de `GetModelConfigs`.
     pub fn get_model_configs(&self) -> ModelConfigFile {
         self.docs.read().unwrap().clone()
@@ -412,6 +512,16 @@ pub fn resolve_core_profile(entry: Option<&ModelEntryConfig>, model: &str) -> St
         }
     }
     core_profile_auto(model)
+}
+
+/// Paridá de `resolveCoreProfile`: motor EFECTIVO del harness. Sin entrada o
+/// valor vacío/desconocido → Estarus (el default). El lazo no cambia; solo el
+/// proveedor del seam.
+pub fn resolve_harness_engine(entry: Option<&ModelEntryConfig>) -> HarnessEngine {
+    match entry {
+        Some(e) => HarnessEngine::parse(&e.harness_engine),
+        None => HarnessEngine::default(),
+    }
 }
 
 /// `fileExists`.
@@ -695,6 +805,7 @@ mod tests {
                 },
                 vision: None,
                 core_profile: String::new(),
+                harness_engine: String::new(),
             },
         );
         let mut providers = HashMap::new();
@@ -974,6 +1085,69 @@ mod tests {
         assert_eq!(cfg.core_profile, "confianza");
         // Perfil inválido → error.
         assert!(s.set_core_profile("estarus", "m", "raro").is_err());
+    }
+
+    #[test]
+    fn test_harness_engine_parse_y_default() {
+        // Default y parseo tolerante (espejo de normalizeProfile).
+        assert_eq!(HarnessEngine::default(), HarnessEngine::Estarus);
+        assert_eq!(HarnessEngine::parse(""), HarnessEngine::Estarus);
+        assert_eq!(HarnessEngine::parse("estarus"), HarnessEngine::Estarus);
+        assert_eq!(HarnessEngine::parse("  Pi "), HarnessEngine::Pi);
+        assert_eq!(HarnessEngine::parse("PI"), HarnessEngine::Pi);
+        assert_eq!(HarnessEngine::parse("raro"), HarnessEngine::Estarus);
+        // El string canónico que viaja por el puente.
+        assert_eq!(HarnessEngine::Estarus.as_str(), "estarus");
+        assert_eq!(HarnessEngine::Pi.as_str(), "pi");
+    }
+
+    #[test]
+    fn test_resolve_harness_engine() {
+        // Sin entrada → default.
+        assert_eq!(resolve_harness_engine(None), HarnessEngine::Estarus);
+        let mut e = ModelEntryConfig::default();
+        assert_eq!(resolve_harness_engine(Some(&e)), HarnessEngine::Estarus);
+        e.harness_engine = "pi".to_string();
+        assert_eq!(resolve_harness_engine(Some(&e)), HarnessEngine::Pi);
+        e.harness_engine = "desconocido".to_string();
+        assert_eq!(resolve_harness_engine(Some(&e)), HarnessEngine::Estarus);
+    }
+
+    #[test]
+    fn test_set_harness_engine() {
+        let dir = temp_dir("mc_harness");
+        let s =
+            ModelConfigStore::with_path(std::path::PathBuf::from(&dir).join("model_configs.json"));
+        // Crea proveedor si no existe (como set_core_profile).
+        s.set_harness_engine("estarus", "qwen3-coder-30b", "pi")
+            .unwrap();
+        let doc = s.get_model_configs();
+        let cfg = doc
+            .providers
+            .get("estarus")
+            .unwrap()
+            .models
+            .as_ref()
+            .unwrap()
+            .get("qwen3-coder-30b")
+            .unwrap();
+        assert_eq!(cfg.harness_engine, "pi");
+        // Vacío → normaliza a «estarus».
+        s.set_harness_engine("estarus", "qwen3-coder-30b", "")
+            .unwrap();
+        let doc = s.get_model_configs();
+        let cfg = doc
+            .providers
+            .get("estarus")
+            .unwrap()
+            .models
+            .as_ref()
+            .unwrap()
+            .get("qwen3-coder-30b")
+            .unwrap();
+        assert_eq!(cfg.harness_engine, "estarus");
+        // Motor inválido → error (misma forma que el perfil del core).
+        assert!(s.set_harness_engine("estarus", "m", "raro").is_err());
     }
 
     #[test]

@@ -1256,7 +1256,7 @@ dependencies = [
 
 [[package]]
 name = "estarus"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "boa_engine",
  "estarus-rules",
@@ -1277,7 +1277,7 @@ dependencies = [
 
 [[package]]
 name = "estarus-rules"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "regex",
  "serde",
@@ -1286,7 +1286,7 @@ dependencies = [
 
 [[package]]
 name = "estarus-runtime"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1294,7 +1294,7 @@ dependencies = [
 
 [[package]]
 name = "estarus-tauri"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "estarus",
  "estarus-rules",

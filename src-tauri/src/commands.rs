@@ -89,6 +89,14 @@ pub fn run_agent_turn(
     // El turno ocupa su ranura de generación (IsCoworkGenerating la mira).
     let _generation = GenGuard::new();
     let snapshot = state.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    // El motor del harness del modelo activo (estarus | pi), resuelto del store.
+    let mc = ModelConfigStore::new();
+    mc.start();
+    let harness_engine = resolve_harness_engine(
+        active_model_config_entry(&mc, &snapshot.provider_key, &snapshot.active_model).as_ref(),
+    )
+    .as_str()
+    .to_string();
     let result = estarus::agent::service::run_agent_turn(
         &snapshot.server_url,
         &snapshot.auth,
@@ -106,6 +114,7 @@ pub fn run_agent_turn(
         &tools,
         &permission,
         turn_goal,
+        &harness_engine,
     );
     Ok(serde_json::json!({
         "content": result.content,
@@ -216,7 +225,8 @@ use estarus::infra::account::{
 use estarus::infra::entitlements::{merge_features, EntitlementsState, ModuleStore};
 use estarus::stores::local_ai::{LocalAIStore, AI_PROVIDER_CENTRALITA, AI_PROVIDER_LM_STUDIO};
 use estarus::stores::model_config::{
-    active_model_config_entry, get_active_model_config, resolve_core_profile, ModelConfigStore,
+    active_model_config_entry, get_active_model_config, resolve_core_profile,
+    resolve_harness_engine, ModelConfigStore,
 };
 
 fn local_ai_store() -> LocalAIStore {
@@ -589,6 +599,35 @@ pub fn set_agent_core_profile(
     let store = ModelConfigStore::new();
     store.start();
     store.set_core_profile(&provider_key, &model, &profile)?;
+    Ok(get_active_model_config(&store, &provider_key, &model))
+}
+
+// -- motor del harness (ProviderAdapter: estarus | pi) --
+
+#[tauri::command]
+pub fn get_harness_engine() -> String {
+    let store = ModelConfigStore::new();
+    store.start();
+    let local = local_ai_store();
+    let provider_key = local.active_provider_key();
+    let model = local.resolve_active_chat_model();
+    let entry = active_model_config_entry(&store, &provider_key, &model);
+    resolve_harness_engine(entry.as_ref()).as_str().to_string()
+}
+
+#[tauri::command]
+pub fn set_harness_engine(
+    engine: String,
+) -> Result<estarus::stores::model_config::ActiveModelConfigInfo, String> {
+    let local = local_ai_store();
+    let provider_key = local.active_provider_key();
+    let model = local.resolve_active_chat_model();
+    if model.trim().is_empty() {
+        return Err("selecciona un modelo primero".to_string());
+    }
+    let store = ModelConfigStore::new();
+    store.start();
+    store.set_harness_engine(&provider_key, &model, &engine)?;
     Ok(get_active_model_config(&store, &provider_key, &model))
 }
 

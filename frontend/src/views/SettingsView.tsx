@@ -99,6 +99,9 @@ type AppBridge = {
   SetComputerUseEnabled?: (on: boolean) => Promise<void>
   OpenMCPConfig?: () => Promise<void>
   GetTallerRules?: () => Promise<{ title?: string; markdown?: string; note?: string }>
+  // Motor del harness (ProviderAdapter): «estarus» (default) o «pi».
+  GetHarnessEngine?: () => Promise<string>
+  SetHarnessEngine?: (engine: string) => Promise<unknown>
 }
 
 function bridge(): AppBridge | undefined {
@@ -306,6 +309,8 @@ export default function SettingsView({
   const [tallerRulesOpen, setTallerRulesOpen] = useState(false)
   const [tallerRules, setTallerRules] = useState<{ title: string; markdown: string; note: string } | null>(null)
   const [tallerRulesBusy, setTallerRulesBusy] = useState(false)
+  // Motor del harness del modelo activo: «estarus» (default) o «pi».
+  const [harnessEngine, setHarnessEngine] = useState<'estarus' | 'pi'>('estarus')
 
   useEffect(() => {
     bridge()?.GetCompanyHubStatus?.().then((status) => {
@@ -318,6 +323,7 @@ export default function SettingsView({
     bridge()?.GetGitHubStatus?.().then((status) => { if (status) setGitHub(status) }).catch(() => undefined)
     bridge()?.GetMCPStatus?.().then((status) => { if (status) setMcp(status) }).catch(() => undefined)
     bridge()?.GetComputerUseEnabled?.().then((on) => setComputerUse(Boolean(on))).catch(() => undefined)
+    bridge()?.GetHarnessEngine?.().then((v) => setHarnessEngine(v === 'pi' ? 'pi' : 'estarus')).catch(() => undefined)
     const refreshAdminPrefs = () => {
       const prefs = readAdminPrefs()
       setAdminShowToks(prefs.showToksIndicator)
@@ -500,6 +506,20 @@ export default function SettingsView({
           <button className="set-plain-button" onClick={() => void checkUpdates()} disabled={checking}>
             <RefreshCw className={checking ? 'spin' : ''} size={14} />{checking ? 'Comprobando…' : 'Buscar actualizaciones'}
           </button>
+        </SettingRow>
+        <SettingRow title="Motor del agente" hint="El lazo siempre es Rust; el motor solo cambia la capa del proveedor. Pi requiere Node ≥ 22 en el equipo.">
+          <Segmented
+            label="Motor del agente"
+            value={harnessEngine}
+            options={[
+              { id: 'estarus', label: 'Estarus', tip: 'El lazo nativo en Rust (ureq + SSE). Recomendado.' },
+              { id: 'pi', label: 'Pi', tip: 'Proveedor unificado @earendil-works/pi-ai vía Node.' },
+            ]}
+            onChange={(next) => {
+              setHarnessEngine(next)
+              void bridge()?.SetHarnessEngine?.(next)
+            }}
+          />
         </SettingRow>
         {updateMessage && <p className={panelMessageClass(updateMessage)}>{updateMessage.text}</p>}
         <p className="set-note">Tus datos sobreviven a las actualizaciones: el instalador no toca proyectos, favoritos, notas, vídeos ni modelos.</p>

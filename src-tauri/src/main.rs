@@ -72,6 +72,8 @@ fn main() {
             commands::start_estarus_ai_server,
             commands::get_agent_core_profile,
             commands::set_agent_core_profile,
+            commands::get_harness_engine,
+            commands::set_harness_engine,
             commands::read_media_data_url,
             commands::open_html_preview,
             commands::open_external_url,

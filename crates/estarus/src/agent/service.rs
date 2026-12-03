@@ -59,9 +59,12 @@ pub struct DispatchParams {
     /// objecto `tools` de run_code, paridad del `sessionTools` del Go).
     pub session_tools: Vec<String>,
     /// El proveedor del lazo para el lazo interno del subagente; None = sin
-    /// motor (el subagente falla con el error del motor).
+    /// motor (el subagente falla con el error del motor). `Box<dyn>` para que
+    /// la fábrica del seam devuelva el mismo tipo que el slot principal.
     pub provider: Option<
-        std::sync::Arc<std::sync::Mutex<dyn super::provider_adapter::ProviderAdapter + Send>>,
+        std::sync::Arc<
+            std::sync::Mutex<Box<dyn super::provider_adapter::ProviderAdapter + Send + 'static>>,
+        >,
     >,
     /// El interruptor maestro de Control del ordenador (gate de las 15 tools).
     pub computer_use_on: bool,
@@ -1270,6 +1273,7 @@ pub fn run_agent_turn(
     tools: &[String],
     permission: &str,
     turn_goal: estarus_rules::types::AgentTurnOptions,
+    harness_engine: &str,
 ) -> CoreTurnResult {
     if active_model.trim().is_empty() {
         return CoreTurnResult {
@@ -1283,15 +1287,32 @@ pub fn run_agent_turn(
         .with_agent_model(active_model)
         .with_turn_root(workspace_root);
 
-    // El proveedor (F6b): owns su transport, es 'static.
-    let mut provider = crate::agent::provider::CompletionsProvider {
-        transport: Box::new(crate::agent::provider::UreqTransport),
-        server_url: server_url.trim_end_matches('/').to_string(),
-        auth: auth.to_string(),
-        provider: provider_key.to_string(),
-        reasoning_enabled,
-        round_timeout_ms,
+    // La fábrica del seam (F8): elige el motor del harness. El lazo siempre es
+    // Rust; solo cambia la capa del wire. Default = Estarus (un proceso nativo).
+    let make_provider = || -> Box<dyn super::provider_adapter::ProviderAdapter + Send + 'static> {
+        if crate::stores::model_config::HarnessEngine::parse(harness_engine)
+            == crate::stores::model_config::HarnessEngine::Pi
+        {
+            Box::new(crate::agent::pi_provider::PiProvider::new(
+                server_url,
+                auth,
+                reasoning_enabled,
+                round_timeout_ms,
+            ))
+        } else {
+            Box::new(crate::agent::provider::CompletionsProvider {
+                transport: Box::new(crate::agent::provider::UreqTransport),
+                server_url: server_url.trim_end_matches('/').to_string(),
+                auth: auth.to_string(),
+                provider: provider_key.to_string(),
+                reasoning_enabled,
+                round_timeout_ms,
+            })
+        }
     };
+
+    // El proveedor (F6b): owns su transport, es 'static.
+    let mut provider = make_provider();
 
     // Los DispatchParams para los closures (Arc'd, 'static).
     let params = std::sync::Arc::new(DispatchParams {
@@ -1310,16 +1331,7 @@ pub fn run_agent_turn(
             super::search_budget::SearchTurnBudget::new(),
         )),
         session_tools: tools.to_vec(),
-        provider: Some(std::sync::Arc::new(std::sync::Mutex::new(
-            crate::agent::provider::CompletionsProvider {
-                transport: Box::new(crate::agent::provider::UreqTransport),
-                server_url: server_url.trim_end_matches('/').to_string(),
-                auth: auth.to_string(),
-                provider: provider_key.to_string(),
-                reasoning_enabled,
-                round_timeout_ms,
-            },
-        ))),
+        provider: Some(std::sync::Arc::new(std::sync::Mutex::new(make_provider()))),
         computer_use_on: false,
         model_vision: true,
         bridge_context: Some(bridge_context_from_disk()),
@@ -1382,7 +1394,7 @@ pub fn run_agent_turn(
         });
 
     let mut services = CoreTurnServices {
-        provider: &mut provider,
+        provider: &mut *provider,
         execute_batch: &mut execute_batch,
         dispatch_tool: &mut dispatch_tool,
         dispatch_salvage: None,
@@ -1900,7 +1912,9 @@ mod tests {
         let dir = temp_dir("svc_sub_mock");
         let ctx = ctx(&dir);
         let mut p = params(&dir);
-        p.provider = Some(std::sync::Arc::new(std::sync::Mutex::new(MockMotor)));
+        p.provider = Some(std::sync::Arc::new(std::sync::Mutex::new(
+            Box::new(MockMotor) as Box<dyn super::super::provider_adapter::ProviderAdapter + Send>,
+        )));
         let step = execute_native_tool_with_fallback(
             &ctx,
             &p,
