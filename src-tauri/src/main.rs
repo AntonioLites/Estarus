@@ -121,6 +121,7 @@ fn main() {
             commands::set_github_ai_access,
             commands::list_github_repos,
             commands::get_centralita_state,
+            commands::set_centralita_config,
             commands::activate_control,
             commands::get_projects,
             commands::git_project_pull,

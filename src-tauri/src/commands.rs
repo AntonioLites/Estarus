@@ -1207,6 +1207,39 @@ pub fn get_centralita_state() -> serde_json::Value {
     ghu::get_centralita_state()
 }
 
+/// `SetCentralitaConfig`: guarda URL + clave + modelo y conmuta a Centralita.
+/// Paridad con el `activate_control_finish` para el flujo manual del panel.
+#[tauri::command]
+pub fn set_centralita_config(
+    base_url: String,
+    api_key: String,
+    model_id: String,
+    display_name: String,
+) -> Result<serde_json::Value, String> {
+    let store = estarus::stores::local_ai::LocalAIStore::new();
+    store.start();
+    if !base_url.trim().is_empty() {
+        store.set_server_url(&base_url)?;
+    }
+    if !api_key.trim().is_empty() {
+        store.set_api_key(&api_key)?;
+    }
+    store.set_provider(estarus::stores::local_ai::AI_PROVIDER_CENTRALITA)?;
+    if !model_id.trim().is_empty() {
+        store.set_active_model(&model_id)?;
+    }
+    let mut state = ghu::get_centralita_state();
+    if state["message"].as_str().unwrap_or("").is_empty() {
+        let nombre = if display_name.trim().is_empty() {
+            model_id.trim()
+        } else {
+            display_name.trim()
+        };
+        state["message"] = serde_json::json!(format!("Centralita guardada ({nombre})."));
+    }
+    Ok(state)
+}
+
 // -- proyectos git (projects.go) --
 
 fn projects_store() -> estarus::stores::projects::ProjectStore {

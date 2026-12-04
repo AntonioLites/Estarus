@@ -1,6 +1,6 @@
 # HANDOFF — Estarus (línea Rust)
 
-Fecha: 03/12/2026 · Versión: **0.2.2** (paridad con la 0.1.173 de la línea Go) · Gates en verde.
+Fecha: 04/12/2026 · Versión: **0.2.3** (paridad con la 0.1.173 de la línea Go) · Gates en verde.
 Última sesión: 03/12/2026 — bump 0.2.0 → **0.2.1** (6 sitios + `check-versions` OK) y
 validación del motor **Pi** (F16): 3 casos del sidecar (chat+reasoning, tool_calls,
 sin-reasoning) + e2e de `cargo`, todos en verde. Registro en `docs/PRUEBAS_2026-12-03.md`.
@@ -73,7 +73,7 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
 | F13 | El chat: CRUD de sesiones del cowork + send/resume con `startCoworkTurn` | ✅ (20/11) — cowork_turn.rs + chat_context.rs (system prompt de chat con addenda por familia) |
 | F14 | Vistas: monitor/usage/plugins/biblioteca/automatizaciones/empleo | ✅ (20/11) — telemetry.rs (RAM/GPU), stores completos; leads con superficie honesta hasta su fase |
 | F15 | Pipeline de publicación | ✅ (20/11) — build-release.ps1 + publish-release.ps1 (manifest firmado con sign-manifest; NSIS con tauri-cli) |
-| F16 | Motor del harness dual (Estarus \| Pi) | ✅ (2/12) — `HarnessEngine` enum en el store + `pi_provider.rs` (sidecar Node `pi-ai` por stdin/stdout) + comandos `get/set_harness_engine` (invoke_handler → **141**) + segment [Estarus][Pi] en Ajustes; el lazo no cambia, solo el seam. Dep fijada `@earendil-works/pi-ai@1.7.0`, un solo lockfile (npm) |
+| F16 | Motor del harness dual (Estarus \| Pi) | ✅ (2/12) — `HarnessEngine` enum en el store + `pi_provider.rs` (sidecar Node `pi-ai` por stdin/stdout) + comandos `get/set_harness_engine` (invoke_handler → **142**) + segment [Estarus][Pi] en Ajustes; el lazo no cambia, solo el seam. Dep fijada `@earendil-works/pi-ai@1.7.0`, un solo lockfile (npm) |
 
 ## Historia de la fase
 
@@ -557,7 +557,7 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
   en `model_config.rs` con `parse`/`as_str`/`resolve_harness_engine`/
   `set_harness_engine` (mismo patrón que `core_profile`). Los comandos
   `get_harness_engine`/`set_harness_engine` van en `commands.rs` + registro en
-  `main.rs` (invoke_handler = **141**). La UI: `Segmented` [Estarus][Pi] en la
+  `main.rs` (invoke_handler = **142**). La UI: `Segmented` [Estarus][Pi] en la
   sección «Estarus» de `SettingsView.tsx`. Dep `@earendil-works/pi-ai@1.7.0`
   fijada en `package.json`, un solo lockfile (`package-lock.json`; fuera
   `pnpm-lock.yaml`). Tests: `test_harness_engine_parse_y_default`,
@@ -580,6 +580,16 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
   + cabeceras docs en 0.2.2; `check-versions` OK. Puertas: fmt/clippy 0, tsc 0,
   vitest 396/396, tests 463+314+5 (0 fail). Release `v0.2.2` publicada (instalador
   8.987.661 B + `latest.json` firmado `version:0.2.2`). Commit `dcb93db`.
+
+- **Bump 0.2.2 → 0.2.3 (4/12/2026) — HECHO.** Fix del comando que faltaba: el
+  panel de Modelos llamaba a `set_centralita_config` (bridge) pero no estaba
+  registrado → error «Command set_centralita_config not found». Añadido en
+  `src-tauri/src/commands.rs` (guarda URL+clave+modelo y conmuta a centralita,
+  paridad con `activate_control_finish`), tabla de parámetros en `bridge.ts`
+  (`baseUrl/apiKey/modelId/displayName`) y entrada en el `invoke_handler`
+  (→ **142** comandos). 6 sitios + `APP_VERSION` ×2 + cabeceras docs en 0.2.3;
+  `check-versions` OK. Puertas: fmt/clippy 0, tsc 0, vitest 396/396, tests
+  470+315+5 (0 fail, e2e Pi incluido con el fake SSE). Release `v0.2.3`.
 
 ## Cómo siguir (próxima sesión)
 

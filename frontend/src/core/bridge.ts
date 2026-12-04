@@ -71,6 +71,7 @@ const COMMAND_PARAMS: Record<string, readonly string[]> = {
   GitProjectPush: ['projectID', 'message'],
   ImportGitHubProject: ['repoURL', 'targetDir'],
   ActivateControl: ['key'],
+  SetCentralitaConfig: ['baseUrl', 'apiKey', 'modelId', 'displayName'],
   // F13: el chat — sesiones y turno
   GetCoworkSession: ['sessionId'],
   CreateCoworkSession: ['title', 'permission'],
