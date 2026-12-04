@@ -1,6 +1,6 @@
 # HANDOFF — Estarus (línea Rust)
 
-Fecha: 04/12/2026 · Versión: **0.2.4** (paridad con la 0.1.173 de la línea Go) · Gates en verde.
+Fecha: 04/12/2026 · Versión: **0.2.5** (paridad con la 0.1.173 de la línea Go) · Gates en verde.
 Última sesión: 03/12/2026 — bump 0.2.0 → **0.2.1** (6 sitios + `check-versions` OK) y
 validación del motor **Pi** (F16): 3 casos del sidecar (chat+reasoning, tool_calls,
 sin-reasoning) + e2e de `cargo`, todos en verde. Registro en `docs/PRUEBAS_2026-12-03.md`.
@@ -616,6 +616,27 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
   nuevos. 6 sitios + `APP_VERSION` ×2 + cabeceras docs en 0.2.4; `check-versions`
   OK. Puertas: fmt/clippy 0, tsc 0, vitest 396/396, tests 471+315+5 (0 fail, e2e
   Pi con fake SSE). Release `v0.2.4`.
+
+- **Bump 0.2.4 → 0.2.5 (4/12/2026) — HECHO.** Fix del panel de Modelos: al
+  pulsar «Guardar» la clave guardada y les etiquetes desapaecíen. Causa raíz:
+  **dos fontes de verdá** desincronizaes — el motor llee `local_ai.json` y el
+  store de perfiles `centralita.json`, y `GetCentralitaState` (en `github_ui.rs`)
+  namás llee la primera con `wire:"chat"` y `spark_profiles:[]` fixos. Fix:
+  vista **fusionada** `centralita_state_merged()` en `commands.rs` (motor +
+  perfiles, con migración del perfil herederu y sincronización automática del
+  JSON de perfiles cola config del motor), con paridá del Go: `sparkKeyHint`
+  («…»+4 últ. o «••••»), `shortModelLabel`, `publicProfilesLocked` (activu =
+  primeru si nun hai activu), `upsertProfileLocked` (mesma clave → refresca y
+  activa; clave nueva → perfil nuevu `spark_…`; ensin clave → actualiza l'activu).
+  Los 5 comandos del bloque (`get_centralita_state`, `set_centralita_config`,
+  `set_centralita_wire`, `clear_centralita_api_key`,
+  `select/delete_centralita_spark_profile`) devuelven agora la vista fusionada y
+  escriben nes dos fontes; `clear` tamién llimpia la clave del motor;
+  `select` sincroniza `active_model` + `centralita_model`. `probe_centralita`
+  pasa a públicu en `github_ui.rs` (usáu pola vista).
+  6 sitios + `APP_VERSION` ×2 + cabeceras docs en 0.2.5; `check-versions` OK.
+  Puertas: fmt/clippy 0, tsc 0, vitest 396/396, tests 471+315+5 (0 fail, e2e
+  Pi con fake SSE). Release `v0.2.5`.
 
 ## Cómo siguir (próxima sesión)
 

@@ -471,7 +471,7 @@ pub fn github_token(store: &GithubStore) -> String {
 }
 
 /// `probeCentralita`: ¿el chat responde en 4 s?
-fn probe_centralita(base: &str, key: &str) -> bool {
+pub fn probe_centralita(base: &str, key: &str) -> bool {
     let url = format!("{}/models", base.trim_end_matches('/'));
     let mut req = ureq::get(&url).timeout(std::time::Duration::from_secs(4));
     if !key.trim().is_empty() {

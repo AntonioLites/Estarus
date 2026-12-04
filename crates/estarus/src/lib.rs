@@ -1,7 +1,7 @@
 //! `estarus` — service App + stores, port de `Estarus/internal/estarus` a
 //! Rust/Tauri.
 
-pub const APP_VERSION: &str = "0.2.4";
+pub const APP_VERSION: &str = "0.2.5";
 
 pub mod agent;
 pub mod infra;

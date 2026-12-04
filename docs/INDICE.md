@@ -1,6 +1,6 @@
 # INDICE — Estarus (línea Rust)
 
-Versión de productu: **0.2.4**.
+Versión de productu: **0.2.5**.
 
 ## Mapa
 

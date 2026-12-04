@@ -720,10 +720,11 @@ pub fn set_centralita_wire(wire: String) -> Result<serde_json::Value, String> {
         }
     }
     write_centralita_config(&path, &cfg)?;
-    Ok(ghu::get_centralita_state())
+    Ok(centralita_state_merged())
 }
 
-/// `ClearCentralitaAPIKey`: borra la clave del perfil activo.
+/// `ClearCentralitaAPIKey`: borra la clave del perfil activo (tamién nel
+/// store del motor, que ye la que llee'l chat).
 #[tauri::command]
 pub fn clear_centralita_api_key() -> Result<serde_json::Value, String> {
     let path = centralita_store_path();
@@ -740,7 +741,8 @@ pub fn clear_centralita_api_key() -> Result<serde_json::Value, String> {
         }
     }
     write_centralita_config(&path, &cfg)?;
-    Ok(ghu::get_centralita_state())
+    let _ = local_ai_store().set_api_key("");
+    Ok(centralita_state_merged())
 }
 
 /// `SelectCentralitaSparkProfile`: activa un perfil guardado.
@@ -775,9 +777,10 @@ pub fn select_centralita_spark_profile(profile_id: String) -> Result<serde_json:
     let _ = store.set_provider(AI_PROVIDER_CENTRALITA);
     if !p.model_id.trim().is_empty() {
         let _ = store.set_active_model(p.model_id.trim());
+        let _ = store.set_centralita_model(p.model_id.trim());
     }
     let _ = spark_account_status_impl();
-    Ok(ghu::get_centralita_state())
+    Ok(centralita_state_merged())
 }
 
 /// `DeleteCentralitaSparkProfile`: quita un perfil guardado y reactiva el
@@ -816,7 +819,7 @@ pub fn delete_centralita_spark_profile(profile_id: String) -> Result<serde_json:
         }
     }
     write_centralita_config(&path, &cfg)?;
-    Ok(ghu::get_centralita_state())
+    Ok(centralita_state_merged())
 }
 
 /// El patrón de clave del onboarding del Go.
@@ -1838,11 +1841,13 @@ pub fn list_github_repos() -> Result<Vec<estarus::infra::github::GitHubRepo>, St
 
 #[tauri::command]
 pub fn get_centralita_state() -> serde_json::Value {
-    ghu::get_centralita_state()
+    centralita_state_merged()
 }
 
 /// `SetCentralitaConfig`: guarda URL + clave + modelo y conmuta a Centralita.
 /// Paridad con el `activate_control_finish` para el flujo manual del panel.
+/// Escribe nes dos fuentes (el `local_ai.json` del motor y el
+/// `centralita.json` de perfiles) pa que la vista fusionada quede d'un piece.
 #[tauri::command]
 pub fn set_centralita_config(
     base_url: String,
@@ -1861,8 +1866,21 @@ pub fn set_centralita_config(
     store.set_provider(estarus::stores::local_ai::AI_PROVIDER_CENTRALITA)?;
     if !model_id.trim().is_empty() {
         store.set_active_model(&model_id)?;
+        store.set_centralita_model(&model_id)?;
     }
-    let mut state = ghu::get_centralita_state();
+    // El store de perfiles: la mesma semántica d'upsert del Go (clave igual →
+    // refresca y activa; clave nueva → perfil nuevu; ensin clave → activa).
+    let path = centralita_store_path();
+    let mut cfg = read_centralita_config(&path);
+    centralita_upsert(
+        &mut cfg,
+        base_url.trim(),
+        api_key.trim(),
+        model_id.trim(),
+        display_name.trim(),
+    );
+    write_centralita_config(&path, &cfg)?;
+    let mut state = centralita_state_merged();
     if state["message"].as_str().unwrap_or("").is_empty() {
         let nombre = if display_name.trim().is_empty() {
             model_id.trim()
@@ -1876,9 +1894,251 @@ pub fn set_centralita_config(
 
 // -- helpers del bloque Centralita / hub --
 
-/// El camino del store de la Centralita (`%APPDATA%\Estarus\centralita.json`).
+/// El camín del store de perfiles de la Centralita (`%APPDATA%\Estarus\centralita.json`).
 fn centralita_store_path() -> PathBuf {
     estarus::stores::data_dir().join("centralita.json")
+}
+
+/// `sparkKeyHint` del Go: los 4 últimos (o «••••» si la clave ye curta).
+fn spark_key_hint(key: &str) -> String {
+    let key = key.trim();
+    if key.is_empty() {
+        return String::new();
+    }
+    if key.chars().count() <= 8 {
+        return "••••".to_string();
+    }
+    let chars: Vec<char> = key.chars().collect();
+    format!("…{}", chars[chars.len() - 4..].iter().collect::<String>())
+}
+
+/// La etiqueta curtia del modelo (paridá de `shortModelLabel` del Go): el
+/// terciu final del camín.
+fn short_model_label(model_id: &str) -> String {
+    let id = model_id.trim();
+    match id.rfind(['/', '\\']) {
+        Some(i) => id[i + 1..].to_string(),
+        None => id.to_string(),
+    }
+}
+
+/// `publicProfilesLocked`: los perfiles pa la UI (ensin la clave pelada).
+fn centralita_public_profiles(cfg: &CentralitaCfg) -> Vec<serde_json::Value> {
+    let active = cfg.active_profile_id.trim().to_string();
+    cfg.profiles
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let mut name = p.name.trim().to_string();
+            if name.is_empty() {
+                name = short_model_label(&p.model_id);
+            }
+            if name.is_empty() || name == "IA Central" {
+                name = "Cuenta Spark".to_string();
+            }
+            serde_json::json!({
+                "id": p.id,
+                "name": name,
+                "base_url": p.base_url,
+                "model_id": p.model_id,
+                "display_name": p.display_name,
+                "wire": normalize_wire_kind(&p.wire),
+                "has_api_key": !p.api_key.trim().is_empty(),
+                "key_hint": spark_key_hint(&p.api_key),
+                "email": p.email,
+                "account_id": p.account_id,
+                "active": p.id == active || (active.is_empty() && i == 0),
+            })
+        })
+        .collect()
+}
+
+/// `migrateLegacyProfileLocked`: si nun hai perfiles pero sí config global,
+/// siembra'l primer perfil (paridá del Go). Devuelve `true` si camudó.
+fn centralita_migrate_legacy(cfg: &mut CentralitaCfg) -> bool {
+    if !cfg.profiles.is_empty() {
+        return false;
+    }
+    if cfg.base_url.trim().is_empty() && cfg.api_key.trim().is_empty() {
+        return false;
+    }
+    let id = format!("spark_{}", plane_token(5));
+    let mut name = cfg.display_name.trim().to_string();
+    if name.is_empty() || name == "IA Central" {
+        name = "Cuenta Spark".to_string();
+    }
+    cfg.profiles.push(CentralitaProfileCfg {
+        id: id.clone(),
+        name,
+        base_url: cfg.base_url.clone(),
+        api_key: cfg.api_key.clone(),
+        model_id: cfg.model_id.clone(),
+        display_name: cfg.display_name.clone(),
+        wire: cfg.wire.clone(),
+        email: String::new(),
+        account_id: String::new(),
+    });
+    cfg.active_profile_id = id;
+    true
+}
+
+/// `applyActiveProfileLocked`: copia'l perfil activu al nivel global.
+fn centralita_apply_active(cfg: &mut CentralitaCfg, p: &CentralitaProfileCfg) {
+    cfg.active_profile_id = p.id.clone();
+    cfg.base_url = p.base_url.trim().to_string();
+    cfg.api_key = p.api_key.trim().to_string();
+    if !p.model_id.trim().is_empty() {
+        cfg.model_id = p.model_id.trim().to_string();
+    }
+    if !p.display_name.trim().is_empty() {
+        cfg.display_name = p.display_name.trim().to_string();
+    }
+    if !p.wire.trim().is_empty() {
+        cfg.wire = normalize_wire_kind(&p.wire).to_string();
+    }
+}
+
+/// `upsertProfileLocked` del Go: mesmu clave → refresca y activa; clave nueva
+/// → perfil nuevu; ensin clave → actualiza l'activu.
+fn centralita_upsert(
+    cfg: &mut CentralitaCfg,
+    base_url: &str,
+    api_key: &str,
+    model_id: &str,
+    display_name: &str,
+) {
+    let nombre_de = |p: &mut CentralitaProfileCfg| {
+        p.base_url = base_url.to_string();
+        if !api_key.is_empty() {
+            p.api_key = api_key.to_string();
+        }
+        if !model_id.is_empty() {
+            p.model_id = model_id.to_string();
+        }
+        if !display_name.is_empty() {
+            p.display_name = display_name.to_string();
+        }
+    };
+    if !api_key.is_empty() {
+        if let Some(i) = cfg
+            .profiles
+            .iter()
+            .position(|p| p.api_key.trim() == api_key)
+        {
+            nombre_de(&mut cfg.profiles[i]);
+            let p = cfg.profiles[i].clone();
+            centralita_apply_active(cfg, &p);
+            return;
+        }
+        let id = format!("spark_{}", plane_token(5));
+        let mut profile = CentralitaProfileCfg {
+            id,
+            name: format!("Spark {}", spark_key_hint(api_key)),
+            base_url: base_url.to_string(),
+            api_key: api_key.to_string(),
+            model_id: model_id.to_string(),
+            display_name: display_name.to_string(),
+            wire: cfg.wire.clone(),
+            email: String::new(),
+            account_id: String::new(),
+        };
+        if profile.model_id.is_empty() {
+            profile.model_id = cfg.model_id.trim().to_string();
+        }
+        if profile.display_name.is_empty() {
+            profile.display_name = cfg.display_name.trim().to_string();
+        }
+        cfg.profiles.push(profile.clone());
+        centralita_apply_active(cfg, &profile);
+        return;
+    }
+    // Ensin clave nueva: actualiza l'activu (o'l primeru) y activa.
+    let active_id = cfg.active_profile_id.trim().to_string();
+    let idx = if active_id.is_empty() {
+        Some(0)
+    } else {
+        cfg.profiles.iter().position(|p| p.id == active_id)
+    };
+    if let Some(i) = idx.filter(|i| *i < cfg.profiles.len()) {
+        nombre_de(&mut cfg.profiles[i]);
+        let p = cfg.profiles[i].clone();
+        centralita_apply_active(cfg, &p);
+    }
+}
+
+/// La vista fusionada del panel: el `local_ai.json` (motor) + el
+/// `centralita.json` (perfiles). Una sola fonte d'hechos pa la UI.
+fn centralita_state_merged() -> serde_json::Value {
+    let store = local_ai_store();
+    let path = centralita_store_path();
+    let mut cfg = read_centralita_config(&path);
+    if centralita_migrate_legacy(&mut cfg) {
+        let _ = write_centralita_config(&path, &cfg);
+    }
+    // La config global del JSON de perfiles sigue al motor: si'l store local
+    // tien datos y el JSON quedó atrás, sincronízase.
+    let motor_url = store.server_url();
+    let motor_key = store.api_key();
+    if !motor_url.is_empty() && cfg.base_url.trim() != motor_url.trim() {
+        cfg.base_url = motor_url.clone();
+    }
+    if !motor_key.is_empty() && cfg.api_key.trim() != motor_key.trim() {
+        cfg.api_key = motor_key.clone();
+    }
+    let mut perfiles = centralita_public_profiles(&cfg);
+    if perfiles.is_empty() && !motor_url.is_empty() {
+        // Motor configuráu ensin perfiles: una vista mínima.
+        perfiles.push(serde_json::json!({
+            "id": cfg.active_profile_id,
+            "name": "Cuenta Spark",
+            "base_url": motor_url,
+            "model_id": store.centralita_model_id(),
+            "display_name": cfg.display_name,
+            "wire": normalize_wire_kind(&cfg.wire),
+            "has_api_key": !motor_key.is_empty(),
+            "key_hint": spark_key_hint(&motor_key),
+            "email": "",
+            "account_id": "",
+            "active": true,
+        }));
+    }
+    let base_url = if cfg.base_url.trim().is_empty() {
+        motor_url.clone()
+    } else {
+        cfg.base_url.trim().to_string()
+    };
+    let model_id = if cfg.model_id.trim().is_empty() {
+        store.resolve_active_chat_model()
+    } else {
+        cfg.model_id.trim().to_string()
+    };
+    let configured = !base_url.trim().is_empty();
+    let healthy = configured && ghu::probe_centralita(&base_url, &motor_key);
+    let mut state = serde_json::json!({
+        "configured": configured,
+        "base_url": base_url,
+        "model_id": model_id,
+        "display_name": cfg.display_name,
+        "wire": normalize_wire_kind(&cfg.wire),
+        "has_api_key": !motor_key.trim().is_empty() || !cfg.api_key.trim().is_empty(),
+        "healthy": healthy,
+        "message": "",
+        "assigned_chip": "",
+        "active_profile_id": cfg.active_profile_id,
+        "spark_profiles": perfiles,
+    });
+    if configured {
+        state["message"] = serde_json::json!(if healthy {
+            "Centralita alcanzable."
+        } else {
+            "Centralita configurada, pero nun respuende todavía."
+        });
+    } else {
+        state["message"] = serde_json::json!(
+            "Centralita ensin configurar. Indica la URL del Spark / Centralita n'axustes."
+        );
+    }
+    state
 }
 
 /// La config persistente del store de perfiles de la Centralita.
