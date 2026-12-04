@@ -201,6 +201,29 @@ impl LocalAIStore {
         self.config.lock().unwrap().centralita_model.clone()
     }
 
+    /// `setHubSettings` (paridad del Go): fija el contexto con el clamp
+    /// [512→2048 … 262144] y las capas GPU; -1 = auto-GPU.
+    pub fn set_hub_settings(&self, context_length: i64, gpu_layers: i64) -> Result<(), String> {
+        let mut config = self.config.lock().unwrap();
+        config.hub_context = clamp_hub_context(context_length);
+        if gpu_layers < 0 {
+            config.hub_auto_gpu = true;
+        } else {
+            config.hub_auto_gpu = false;
+            config.hub_gpu_layers = clamp_gpu_layers(gpu_layers);
+        }
+        drop(config);
+        self.save()
+    }
+
+    /// `centralita_model` del store (la referencia la pone el perfil).
+    pub fn set_centralita_model(&self, model_id: &str) -> Result<(), String> {
+        let mut config = self.config.lock().unwrap();
+        config.centralita_model = model_id.trim().to_string();
+        drop(config);
+        self.save()
+    }
+
     /// `getHubContext`.
     pub fn hub_context(&self) -> i64 {
         self.config.lock().unwrap().hub_context
@@ -231,6 +254,28 @@ impl LocalAIStore {
             _ => config.active_model.clone(),
         }
     }
+}
+
+/// `clampHubContext`: el contexto entre 512 y 262144 (paridad del Go).
+pub fn clamp_hub_context(value: i64) -> i64 {
+    if value < 512 {
+        return 2048;
+    }
+    if value > 262_144 {
+        return 262_144;
+    }
+    value
+}
+
+/// `clampGPULayers`: -1 es el centinela del auto-placement; tope 999.
+pub fn clamp_gpu_layers(value: i64) -> i64 {
+    if value < 0 {
+        return -1;
+    }
+    if value > 999 {
+        return 999;
+    }
+    value
 }
 
 /// `normalizeAIProvider`.

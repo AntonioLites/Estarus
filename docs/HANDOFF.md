@@ -1,6 +1,6 @@
 # HANDOFF — Estarus (línea Rust)
 
-Fecha: 04/12/2026 · Versión: **0.2.3** (paridad con la 0.1.173 de la línea Go) · Gates en verde.
+Fecha: 04/12/2026 · Versión: **0.2.4** (paridad con la 0.1.173 de la línea Go) · Gates en verde.
 Última sesión: 03/12/2026 — bump 0.2.0 → **0.2.1** (6 sitios + `check-versions` OK) y
 validación del motor **Pi** (F16): 3 casos del sidecar (chat+reasoning, tool_calls,
 sin-reasoning) + e2e de `cargo`, todos en verde. Registro en `docs/PRUEBAS_2026-12-03.md`.
@@ -590,6 +590,32 @@ docs/                      # este HANDOFF + HOJA_DE_RUTA + INDICE
   (→ **142** comandos). 6 sitios + `APP_VERSION` ×2 + cabeceras docs en 0.2.3;
   `check-versions` OK. Puertas: fmt/clippy 0, tsc 0, vitest 396/396, tests
   470+315+5 (0 fail, e2e Pi incluido con el fake SSE). Release `v0.2.3`.
+
+- **Bump 0.2.3 → 0.2.4 (4/12/2026) — HECHO.** Fix del `Command get_local_a_i_state
+  not found` y completáu del bridge. (a) `camelToSnake` canónico en `bridge.ts`
+  (dos regex: acrónimos `AIBc`→`ai_bc`, `GetCentralitaState`→`get_centralita_state`)
+  + tabla `SNAKE_EXCEPTIONS` pa los irregulares de la línea Go (`UseLMStudioModel`→
+  `use_lmstudio_model`, los GitHub, …) — con l'algritmu vieyu `GetLocalAIState`
+  salía `get_local_a_i_state` y fallaba. (b) Añadíos **29 comandos** que la UI
+  llamaba y nun taben registraos: hub local (`set_estarus_hub_settings`,
+  `get_model_configs`, `save_model_config`, `get_active_model_config`,
+  `get_estarus_models_dir`, `open_estarus_models_folder`, `import_estarus_model`,
+  `start_lmstudio_server`), Spark/Centralita (`get_spark_account_status`,
+  `sync_spark_account`, `set_centralita_wire`, `clear_centralita_api_key`,
+  `select_centralita_spark_profile`, `delete_centralita_spark_profile`,
+  `verify_centralita_connection`) y el plano de la consola (`get_centralita_plane`,
+  `start/stop_centralita_host`, `set_centralita_global_stop`,
+  `set_centralita_listen_addr`, `upsert/delete_centralita_seat`,
+  `reset/rotate_centralita_seat_token`, `upsert/delete_centralita_worker`,
+  `set_centralita_worker_desired_model`, `probe_centralita_workers`,
+  `upsert/delete_centralita_profile`). Nuevos setters en `local_ai.rs`
+  (`set_hub_settings` con clamps del Go 512→2048/262144, `-1`=auto-GPU;
+  `set_centralita_model`). Deps: `ureq` (sondu real `/v1/account` y `/v1/models`)
+  y `tauri-plugin-dialog` 2.9.0 (`import_estarus_model`). El `invoke_handler`
+  pasa de 142 a **171** comandos; `bridge.ts` con files `COMMAND_PARAMS` pa los
+  nuevos. 6 sitios + `APP_VERSION` ×2 + cabeceras docs en 0.2.4; `check-versions`
+  OK. Puertas: fmt/clippy 0, tsc 0, vitest 396/396, tests 471+315+5 (0 fail, e2e
+  Pi con fake SSE). Release `v0.2.4`.
 
 ## Cómo siguir (próxima sesión)
 

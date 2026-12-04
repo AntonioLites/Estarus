@@ -122,6 +122,36 @@ fn main() {
             commands::list_github_repos,
             commands::get_centralita_state,
             commands::set_centralita_config,
+            commands::set_centralita_wire,
+            commands::clear_centralita_api_key,
+            commands::select_centralita_spark_profile,
+            commands::delete_centralita_spark_profile,
+            commands::verify_centralita_connection,
+            commands::get_spark_account_status,
+            commands::get_model_configs,
+            commands::save_model_config,
+            commands::get_active_model_config,
+            commands::get_estarus_models_dir,
+            commands::open_estarus_models_folder,
+            commands::import_estarus_model,
+            commands::set_estarus_hub_settings,
+            commands::start_lmstudio_server,
+            // El plano de la consola Centralita (admin)
+            commands::get_centralita_plane,
+            commands::start_centralita_host,
+            commands::stop_centralita_host,
+            commands::set_centralita_global_stop,
+            commands::set_centralita_listen_addr,
+            commands::upsert_centralita_seat,
+            commands::delete_centralita_seat,
+            commands::reset_centralita_seat_tokens,
+            commands::rotate_centralita_seat_token,
+            commands::upsert_centralita_worker,
+            commands::delete_centralita_worker,
+            commands::set_centralita_worker_desired_model,
+            commands::probe_centralita_workers,
+            commands::upsert_centralita_profile,
+            commands::delete_centralita_profile,
             commands::activate_control,
             commands::get_projects,
             commands::git_project_pull,
@@ -199,6 +229,7 @@ fn main() {
         // despierta/reactiva la ventana de esta y termina.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 mostrar_ventana(&window);

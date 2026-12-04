@@ -1,6 +1,6 @@
 # HOJA DE RUTA — Estarus (línea Rust)
 
-Versión: **0.2.3** · Paridá cola 0.1.173 de la llínea Go.
+Versión: **0.2.4** · Paridá cola 0.1.173 de la llínea Go.
 
 ## Xestión
 

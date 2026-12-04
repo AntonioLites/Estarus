@@ -7,12 +7,38 @@
  */
 import { invoke } from '@tauri-apps/api/core'
 
+// Excepciones donde el snake_case canónico no reproduce el nombre del comando
+// registrado en Rust (los acrónimos se escribían pegados en el Go original).
+const SNAKE_EXCEPTIONS: Record<string, string> = {
+  UseLMStudioModel: 'use_lmstudio_model',
+  LoadLMStudioModel: 'load_lmstudio_model',
+  StartLMStudioServer: 'start_lmstudio_server',
+  SetGitHubToken: 'set_github_token',
+  AddGitHubAccount: 'add_github_account',
+  UseGitHubAccount: 'use_github_account',
+  RemoveGitHubAccount: 'remove_github_account',
+  SetGitHubAIAccess: 'set_github_ai_access',
+  ImportGitHubProject: 'import_github_project',
+  GetGitHubStatus: 'get_github_status',
+  ConnectGitHub: 'connect_github',
+  DisconnectGitHub: 'disconnect_github',
+  ClearGitHubToken: 'clear_github_token',
+  OpenGitHubTokenPage: 'open_github_token_page',
+  ListGitHubAccounts: 'list_github_accounts',
+  ListGitHubRepos: 'list_github_repos',
+}
+
 function camelToSnake(s: string): string {
+  // CamelToSnake canónico (el que usa Tauri): separa las fronteras de
+  // palabra sin romper los acrónimos: «AIB» → «aib», «AIBc» → «ai_bc».
   // La primera mayúscula NO lleva separador (GetCentralitaState →
-  // get_centralita_state, sin el _ inicial que rompía cada invoke).
+  // get_centralita_state). Las excepciones de acrónimos irregulares van en
+  // la tabla de arriba.
+  if (SNAKE_EXCEPTIONS[s]) return SNAKE_EXCEPTIONS[s]
   return s
-    .replace(/([A-Z])/g, (_, c) => '_' + c.toLowerCase())
-    .replace(/^_/, '')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, (_, x: string, y: string) => x + '_' + y)
+    .replace(/([a-z0-9])([A-Z])/g, (_, x: string, y: string) => x + '_' + y)
+    .toLowerCase()
 }
 
 /**
@@ -72,6 +98,25 @@ const COMMAND_PARAMS: Record<string, readonly string[]> = {
   ImportGitHubProject: ['repoURL', 'targetDir'],
   ActivateControl: ['key'],
   SetCentralitaConfig: ['baseUrl', 'apiKey', 'modelId', 'displayName'],
+  // Centralita: wire, perfiles Spark, verificación y hub local
+  SetCentralitaWire: ['wire'],
+  SelectCentralitaSparkProfile: ['profileId'],
+  DeleteCentralitaSparkProfile: ['profileId'],
+  VerifyCentralitaConnection: ['baseUrl', 'apiKey'],
+  SetEstarusHubSettings: ['contextLength', 'gpuLayers'],
+  SaveModelConfig: ['doc'],
+  // El plano de la consola Centralita (admin)
+  SetCentralitaGlobalStop: ['stopped'],
+  SetCentralitaListenAddr: ['addr'],
+  UpsertCentralitaSeat: ['seat'],
+  DeleteCentralitaSeat: ['seatId'],
+  ResetCentralitaSeatTokens: ['seatId'],
+  RotateCentralitaSeatToken: ['seatId'],
+  UpsertCentralitaWorker: ['worker'],
+  DeleteCentralitaWorker: ['workerId'],
+  SetCentralitaWorkerDesiredModel: ['workerId', 'modelId'],
+  UpsertCentralitaProfile: ['profile'],
+  DeleteCentralitaProfile: ['profileId'],
   // F13: el chat — sesiones y turno
   GetCoworkSession: ['sessionId'],
   CreateCoworkSession: ['title', 'permission'],
